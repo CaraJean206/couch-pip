@@ -57,3 +57,20 @@ export const changeVolume = async (amount: number): Promise<Result<any>> => {
     if (m) setState({ volume: Number(m[1]) / 100 });
     return r;
 };
+
+// ---- Jellyfin ----------------------------------------------------------------
+
+export interface JfStatus { ok: boolean; ready: boolean; server: string; serverName: string; user: string; error?: string }
+export interface JfItem {
+    id: string; name: string; type: string; sub: string; runtime: number; resume: number; played: boolean;
+    seriesId?: string; seasonId?: string; albumId?: string; artist: string; album: string;
+}
+export interface JfNow { kind: "audio" | "video" | null; title?: string; sub?: string; playing?: boolean; pos?: number; dur?: number; index?: number; count?: number; error?: string }
+
+export const jfStatus = callable<[], JfStatus>("jf_status");
+export const jfLogin = callable<[server: string, username: string, password: string], JfStatus>("jf_login");
+export const jfLogout = callable<[], JfStatus>("jf_logout");
+export const jfBrowse = callable<[view: string, parent: string, term: string, start: number], { ok: boolean; error?: string; items?: JfItem[]; total?: number }>("jf_browse");
+export const jfPrepare = callable<[itemId: string, context: string, shuffle: boolean, resume: boolean], { ok: boolean; error?: string; kind?: "audio" | "video"; url?: string; title?: string; count?: number }>("jf_prepare");
+export const jfStart = callable<[url: string], Result>("jf_start");
+export const jfControl = callable<[action: "toggle" | "next" | "prev" | "stop" | "status"], Result<any>>("jf_control");

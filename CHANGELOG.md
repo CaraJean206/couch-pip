@@ -3,6 +3,24 @@
 All versions of Couch PiP, newest first. Every version was tested on a Steam
 Machine before the next one was made.
 
+## 0.7.0: Jellyfin built in
+
+- New **Jellyfin** section in the panel. **Set up Jellyfin…** asks for your
+  server address, user name and password once (the password isn't saved).
+- **Music…**: recently added albums, albums, artists, playlists, search, and
+  **Shuffle all music**. Picking a song plays it and the rest of its album or
+  playlist in the slim music player, without showing the Jellyfin website.
+- **Movies…** and **TV shows…**: continue watching, recently added, next up,
+  all movies and shows (show, season, episode), and search. They play as normal
+  video in the picture. Episodes continue with the rest of the season.
+- **Resume or start over** for anything you stopped partway, and Jellyfin is
+  told what you play, so Continue watching, Next up and watched marks stay right
+  on your other devices.
+- **Now playing** in the panel: song or episode, time, previous, play/pause,
+  next and stop.
+- Files Steam's browser can't play as they are are converted by your server and
+  played through the bundled hls.js.
+
 ## 0.6.0: Music player
 
 - **Music player** (replaces "Visualizer only"): hides the website and shows a

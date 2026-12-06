@@ -233,7 +233,12 @@ const useAutoAttach = (
 
 const Pip = () => {
     const s = useStore();
-    useAutoAttach(s.url, s.autofill, s.safe, s.dark, s.opacity, s.volume, s.viz, s.vizOnly, s.vizHeight);
+    // Jellyfin from the panel: music always uses the music player; movies and
+    // episodes play as plain video, without bars over them.
+    const music = s.url.endsWith("#couchpip-music");
+    const video = s.url.endsWith("#couchpip-video");
+    const viz = (s.viz || music) && !video;
+    useAutoAttach(s.url, s.autofill, s.safe, s.dark, s.opacity, s.volume, viz, viz && (s.vizOnly || music), s.vizHeight);
     const obs = useObstructions();
     const bounds = computeBounds(s, s.viewMode === ViewMode.Remote ? { nav: 0, qam: 0 } : obs);
     return (

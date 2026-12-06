@@ -5,6 +5,7 @@ import { FaBackward, FaExpand, FaForward, FaGamepad, FaPlay, FaTimes, FaTv, FaVo
 import * as backend from "./backend";
 import { showAddressModal, showSourcesModal } from "./modals";
 import { lastBounds, viewFunctions } from "./pip";
+import { JellyfinSection } from "./jellyfin";
 import { findSteamInput, showRemote } from "./remote";
 import { VERSION, checkForUpdate, installUpdate } from "./updates";
 import { getState, setState, useStore } from "./store";
@@ -305,6 +306,7 @@ export const Settings = () => {
                     </ButtonItem>
                 </PanelSectionRow>
             </PanelSection>
+            <JellyfinSection />
             <VersionRow />
             </>
         );
@@ -362,6 +364,8 @@ export const Settings = () => {
                     />
                 </PanelSectionRow>
             </PanelSection>
+
+            <JellyfinSection />
 
             <PanelSection title="Look">
                 <PanelSectionRow>

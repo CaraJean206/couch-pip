@@ -9,8 +9,9 @@ how to check it yourself.
 - **Your normal user account, not root.** `plugin.json` requests no special
   permissions (`"flags": []`). It can't change system files or settings.
 - **No programs or downloads are run.** The backend (`main.py`) uses only
-  Python's standard library. It never starts other programs, never runs
-  downloaded code, and never writes files.
+  Python's standard library. It never starts other programs and never runs
+  downloaded code. The only file it writes is the Jellyfin sign-in (see
+  **Your data**).
 - **The frontend isn't minified**, so `dist/index.js` in the download can be
   read directly.
 
@@ -31,6 +32,9 @@ how to check it yourself.
   the plugin reads `version.json` from this GitHub repository. Nothing about
   you or your device is sent, though like any web request GitHub sees your IP
   address.
+- **Your Jellyfin server**, only if you set it up: the backend signs in and
+  reads your library, and the picture plays from the server. It talks only to
+  the address you entered.
 - Nothing else. There is no analytics or tracking.
 
 ## Updates
@@ -51,6 +55,12 @@ installs without you pressing **Update**.
   device. They never leave it.
 - Text you type with the remote goes straight into the web page and isn't
   stored or logged.
+- **Jellyfin:** your password is sent once to your own server to sign in and is
+  never saved. The server's address, your user name and the sign-in key
+  Jellyfin returns are saved in `jellyfin.json` in the plugin's settings folder,
+  readable only by your user account. While something plays, the picture's
+  page holds that key so it can stream from the server. **Sign out of
+  Jellyfin** in the panel deletes the key and ends that sign-in on the server.
 - The plugin log (in Decky's log folder) records only the site name the remote
   connected to, not full addresses, which can contain sign-in tokens.
 

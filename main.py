@@ -31,6 +31,12 @@ except ImportError:  # local testing outside Decky
     log = logging.getLogger("couch-pip")
 
 CDP_HOST = "127.0.0.1"
+
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "package.json")) as _f:
+        PLUGIN_VERSION = json.load(_f).get("version", "")
+except (OSError, ValueError):
+    PLUGIN_VERSION = ""
 MAX_HTTP_BODY = 8 * 1024 * 1024  # /json is a few KB
 MAX_WS_MESSAGE = 64 * 1024 * 1024  # page snapshots are the largest messages
 CDP_PORT = int(os.environ.get("COUCH_PIP_CDP_PORT", "8080"))
@@ -1053,6 +1059,486 @@ KEYS = {
 
 
 # --------------------------------------------------------------------------
+# Jellyfin: browse in the Quick Access Menu, play in the picture
+# --------------------------------------------------------------------------
+
+# The player that runs inside the picture's page. The page is a small page of
+# the Jellyfin server itself (its public info), so the music and video come
+# from the same site as the page: the visualizer can hear the music, and the
+# player can tell the server what is playing (resume points, watched).
+JS_JF = r"""
+(() => {
+  if (window.__cpip_jf) return 'ready';
+  const J = window.__cpip_jf = { cfg: null, queue: [], index: -1, cur: null, error: '', errors: 0, hls: null, timer: 0 };
+  const VERSION = __VERSION__;
+
+  const auth = () => `MediaBrowser Client="Couch PiP", Device="Steam Machine", DeviceId="${J.cfg.deviceId}", ` +
+    `Version="${VERSION}", Token="${J.cfg.token}"`;
+  const api = (path, opts = {}) => fetch(location.origin + path, Object.assign({}, opts, {
+    headers: Object.assign({ Authorization: auth(), 'Content-Type': 'application/json' }, opts.headers || {}),
+  }));
+  const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body), keepalive: true }).catch(() => {});
+
+  // What Steam's browser can play as it is. Anything else the server converts
+  // (HLS, H.264 + AAC), which plays through hls.js.
+  const PROFILE = {
+    MaxStreamingBitrate: 120000000,
+    MaxStaticBitrate: 120000000,
+    MusicStreamingTranscodingBitrate: 320000,
+    DirectPlayProfiles: [
+      { Container: 'mp4,m4v', Type: 'Video', VideoCodec: 'h264,vp9,av1', AudioCodec: 'aac,mp3,opus,flac' },
+      { Container: 'webm', Type: 'Video', VideoCodec: 'vp8,vp9,av1', AudioCodec: 'vorbis,opus' },
+    ],
+    TranscodingProfiles: [
+      { Container: 'ts', Type: 'Video', AudioCodec: 'aac,mp3', VideoCodec: 'h264', Context: 'Streaming',
+        Protocol: 'hls', MaxAudioChannels: '2', MinSegments: '1', BreakOnNonKeyFrames: true },
+    ],
+    ContainerProfiles: [], CodecProfiles: [], SubtitleProfiles: [],
+  };
+
+  const el = (kind) => {
+    const id = kind === 'audio' ? '__cpip_jf_audio' : '__cpip_jf_video';
+    let m = document.getElementById(id);
+    if (m) return m;
+    m = document.createElement(kind);
+    m.id = id;
+    m.preload = 'auto';
+    if (kind === 'audio') m.style.cssText = 'display:none';
+    else m.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000;' +
+      'z-index:2147483640;visibility:visible !important;display:none';
+    m.addEventListener('ended', () => { report('Stopped'); J.next(true); });
+    m.addEventListener('error', () => fail('This file could not be played'));
+    m.addEventListener('playing', () => { J.errors = 0; J.error = ''; });
+    document.documentElement.appendChild(m);
+    return m;
+  };
+  const media = () => J.cur ? el(J.cur.kind) : null;
+
+  const look = (kind) => {
+    let s = document.getElementById('__cpip_jf_look');
+    if (!s) {
+      s = document.createElement('style');
+      s.id = '__cpip_jf_look';
+      (document.head || document.documentElement).appendChild(s);
+    }
+    // The page underneath is only the server's info text: never show it.
+    s.textContent = 'body { visibility: hidden !important; } html { background: ' +
+      (kind === 'video' ? '#000' : 'transparent') + ' !important; }';
+    const v = el('video');
+    v.style.display = kind === 'video' ? 'block' : 'none';
+  };
+
+  const ticks = (s) => Math.max(0, Math.round((s || 0) * 1e7));
+  const report = (what) => {
+    const t = J.cur, m = media();
+    if (!t || !m) return;
+    const body = { ItemId: t.id, MediaSourceId: t.sourceId || t.id, PlaySessionId: t.session || '',
+      PositionTicks: ticks(m.currentTime), IsPaused: m.paused, CanSeek: true, PlayMethod: t.method || 'DirectPlay' };
+    post('/Sessions/Playing' + (what === 'Start' ? '' : '/' + what), body);
+  };
+
+  const fail = (msg) => {
+    J.error = msg + (J.cur ? ': ' + J.cur.title : '');
+    J.errors++;
+    if (J.errors <= 3 && J.index < J.queue.length - 1) setTimeout(() => J.next(true), 1500);
+  };
+
+  const stopMedia = () => {
+    if (J.hls) { try { J.hls.destroy(); } catch (e) {} J.hls = null; }
+    for (const kind of ['audio', 'video']) {
+      const m = document.getElementById(kind === 'audio' ? '__cpip_jf_audio' : '__cpip_jf_video');
+      if (m) { m.pause(); m.removeAttribute('src'); try { m.load(); } catch (e) {} }
+    }
+  };
+
+  const setMeta = (t) => {
+    if (!('mediaSession' in navigator)) return;
+    const art = t.artId ? [{ src: `${location.origin}/Items/${t.artId}/Images/Primary?maxHeight=400`, sizes: '400x400' }] : [];
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist || t.sub || '', album: t.album || '', artwork: art });
+    } catch (e) {}
+  };
+
+  const start = async (i, resume) => {
+    if (i < 0 || i >= J.queue.length) return 'Nothing to play';
+    if (J.cur) report('Stopped');
+    stopMedia();
+    J.index = i;
+    const t = J.cur = Object.assign({}, J.queue[i]);
+    J.error = '';
+    look(t.kind);
+    setMeta(t);
+    const m = el(t.kind);
+    const c = J.cfg;
+    t.session = 'cpip-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    if (t.kind === 'audio') {
+      t.method = 'DirectPlay';
+      m.src = `${location.origin}/Audio/${t.id}/universal?UserId=${c.userId}&DeviceId=${encodeURIComponent(c.deviceId)}` +
+        `&MaxStreamingBitrate=140000000&Container=opus,webm|opus,mp3,aac,m4a|aac,m4b|aac,flac,webma,webm|webma,wav,ogg` +
+        `&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3&PlaySessionId=${t.session}&api_key=${c.token}`;
+    } else {
+      let info;
+      try {
+        const r = await api(`/Items/${t.id}/PlaybackInfo?userId=${c.userId}`, { method: 'POST', body: JSON.stringify({
+          DeviceProfile: PROFILE, UserId: c.userId, MaxStreamingBitrate: 120000000, StartTimeTicks: 0,
+          AutoOpenLiveStream: true, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true,
+          AllowVideoStreamCopy: true, AllowAudioStreamCopy: true }) });
+        info = await r.json();
+      } catch (e) { fail('The server did not answer'); return J.error; }
+      const ms = info && info.MediaSources && info.MediaSources[0];
+      if (!ms) { fail('Nothing playable'); return J.error; }
+      t.sourceId = ms.Id;
+      if (info.PlaySessionId) t.session = info.PlaySessionId;
+      let url;
+      if (ms.SupportsDirectPlay) {
+        t.method = 'DirectPlay';
+        url = `${location.origin}/Videos/${t.id}/stream?static=true&mediaSourceId=${encodeURIComponent(ms.Id)}` +
+          `&PlaySessionId=${t.session}&api_key=${c.token}`;
+      } else if (ms.TranscodingUrl) {
+        t.method = ms.SupportsDirectStream ? 'DirectStream' : 'Transcode';
+        url = location.origin + ms.TranscodingUrl;
+        if (!/[?&](api_key|ApiKey)=/i.test(url)) url += '&api_key=' + c.token;
+      } else { fail("Steam's browser can't play this file"); return J.error; }
+      // Streams play through hls.js (the browser's own HLS support, where it
+      // has any, doesn't handle every stream the server makes).
+      if (/\.m3u8/i.test(url) && !(window.Hls && window.Hls.isSupported()) && !m.canPlayType('application/vnd.apple.mpegurl')) {
+        fail("Steam's browser can't play this stream"); return J.error;
+      }
+      if (/\.m3u8/i.test(url) && window.Hls && window.Hls.isSupported()) {
+        J.hls = new window.Hls({ startPosition: resume && t.resume ? t.resume : -1,
+          // Segment addresses may not carry the sign-in key, so send it as a header too.
+          xhrSetup: (xhr, u) => { if (u.indexOf(location.origin) === 0) xhr.setRequestHeader('Authorization', auth()); } });
+        J.hls.on(window.Hls.Events.ERROR, (ev, d) => { if (d && d.fatal) fail('Streaming stopped'); });
+        const parsed = new Promise((res) => { J.hls.once(window.Hls.Events.MANIFEST_PARSED, res); setTimeout(res, 10000); });
+        J.hls.loadSource(url);
+        J.hls.attachMedia(m);
+        await parsed;
+      } else {
+        m.src = url;
+        if (resume && t.resume) m.addEventListener('loadedmetadata', () => { m.currentTime = t.resume; }, { once: true });
+      }
+    }
+    try { await m.play(); } catch (e) { if (e && e.name !== 'AbortError') J.error = 'Press play to start (' + e.name + ')'; }
+    report('Start');
+    return t.title;
+  };
+
+  J.load = (cfg, queue, index, resume) => {
+    J.cfg = cfg;
+    J.queue = queue || [];
+    J.errors = 0;
+    return start(index || 0, resume);
+  };
+  J.next = (auto) => {
+    if (J.index < J.queue.length - 1) return start(J.index + 1, false);
+    if (auto) { J.cur = null; J.index = -1; }
+    return 'End of the list';
+  };
+  J.prev = () => {
+    const m = media();
+    if (m && m.currentTime > 5) { m.currentTime = 0; return 'Restarted'; }
+    return start(Math.max(0, J.index - 1), false);
+  };
+  J.toggle = () => {
+    const m = media();
+    if (!m) return 'Nothing playing';
+    if (m.paused) { m.play(); return 'Playing'; }
+    m.pause(); report('Progress'); return 'Paused';
+  };
+  J.stop = () => { report('Stopped'); stopMedia(); J.cur = null; J.index = -1; return 'Stopped'; };
+  J.status = () => {
+    const t = J.cur, m = media();
+    return t ? { kind: t.kind, title: t.title, sub: t.artist || t.sub || '', playing: !!(m && !m.paused),
+      pos: m ? m.currentTime : 0, dur: m && isFinite(m.duration) ? m.duration : (t.runtime || 0),
+      index: J.index, count: J.queue.length, error: J.error } : { kind: null, error: J.error };
+  };
+  J.timer = setInterval(() => { const m = media(); if (m && !m.paused) report('Progress'); }, 10000);
+  window.addEventListener('pagehide', () => report('Stopped'));
+  return 'ready';
+})()
+"""
+
+JF_PAGE = "/System/Info/Public"  # tiny public page on the server, the picture's home while playing
+JF_FIELDS = "PrimaryImageAspectRatio,ProductionYear,ChildCount,RecursiveItemCount"
+
+
+def _jf_norm_server(addr: str) -> str:
+    addr = (addr or "").strip()
+    if not addr:
+        raise ValueError("Enter the server address")
+    if "://" not in addr:
+        addr = "http://" + addr
+    u = urlparse(addr)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError("That doesn't look like a server address")
+    port = u.port
+    if port is None and u.scheme == "http" and not addr.split("://", 1)[1].split("/")[0].count(":"):
+        port = 8096  # Jellyfin's usual port when none is given
+    host = u.hostname if ":" not in u.hostname else f"[{u.hostname}]"
+    base = f"{u.scheme}://{host}" + (f":{port}" if port else "")
+    # Keep a base path if the server lives under one (e.g. /jellyfin), but not /web.
+    path = u.path.rstrip("/")
+    for tail in ("/web/index.html", "/web"):
+        if path.endswith(tail):
+            path = path[: -len(tail)]
+    return base + path
+
+
+def _jf_ticks_to_s(t) -> float:
+    try:
+        return round(float(t) / 1e7, 1)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+class Jellyfin:
+    """Small Jellyfin API client (stdlib only). Keeps the server, user and
+    access token in the plugin's settings folder; never the password."""
+
+    def __init__(self, settings_dir: str):
+        self.path = os.path.join(settings_dir, "jellyfin.json")
+        self.cfg: dict = {}
+        try:
+            with open(self.path) as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                self.cfg = data
+        except (OSError, ValueError):
+            pass
+        if not self.cfg.get("deviceId"):
+            self.cfg["deviceId"] = "couch-pip-" + os.urandom(8).hex()
+
+    def _save(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        tmp = self.path + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(self.cfg, f)
+        os.replace(tmp, self.path)
+
+    @property
+    def ready(self) -> bool:
+        return bool(self.cfg.get("server") and self.cfg.get("token") and self.cfg.get("userId"))
+
+    def _auth(self) -> str:
+        parts = [f'Client="Couch PiP"', 'Device="Steam Machine"', f'DeviceId="{self.cfg["deviceId"]}"', 'Version="1"']
+        if self.cfg.get("token"):
+            parts.append(f'Token="{self.cfg["token"]}"')
+        return "MediaBrowser " + ", ".join(parts)
+
+    def _request(self, method: str, path: str, params: dict | None = None, body=None, server: str | None = None):
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+
+        url = (server or self.cfg.get("server", "")) + path
+        if params:
+            url += ("&" if "?" in url else "?") + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(url, data=data, method=method, headers={
+            "Authorization": self._auth(), "X-Emby-Authorization": self._auth(),
+            "Accept": "application/json", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=12) as r:
+                raw = r.read(16 * 1024 * 1024)
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                raise PermissionError("Jellyfin refused the sign-in. Check the name and password, or sign in again.")
+            raise FileNotFoundError(f"{e.code}") if e.code == 404 else RuntimeError(f"Jellyfin answered {e.code}")
+        except urllib.error.URLError as e:
+            raise ConnectionError(f"Can't reach the server: {e.reason}")
+        return json.loads(raw) if raw.strip() else None
+
+    async def call(self, method, path, params=None, body=None, server=None):
+        return await asyncio.to_thread(self._request, method, path, params, body, server)
+
+    async def items(self, params: dict) -> dict:
+        """/Items with a user (Jellyfin 10.9+), or the older per-user route."""
+        p = {"Fields": JF_FIELDS, "EnableImageTypes": "Primary", "ImageTypeLimit": 1, **params}
+        try:
+            return await self.call("GET", "/Items", {"userId": self.cfg["userId"], **p})
+        except FileNotFoundError:
+            return await self.call("GET", f"/Users/{self.cfg['userId']}/Items", p)
+
+    # ---- sign-in ---------------------------------------------------------
+
+    async def login(self, server: str, username: str, password: str) -> dict:
+        base = _jf_norm_server(server)
+        info = await self.call("GET", "/System/Info/Public", server=base)
+        if not isinstance(info, dict) or not info.get("Id"):
+            raise ConnectionError("That address answered, but it isn't a Jellyfin server")
+        self.cfg.pop("token", None)
+        res = await self.call("POST", "/Users/AuthenticateByName", body={"Username": username, "Pw": password}, server=base)
+        self.cfg.update({"server": base, "token": res["AccessToken"], "userId": res["User"]["Id"],
+                         "userName": res["User"].get("Name", username), "serverName": info.get("ServerName", "")})
+        self._save()
+        return self.status()
+
+    async def logout(self):
+        if self.ready:
+            try:
+                await self.call("POST", "/Sessions/Logout")
+            except Exception:
+                pass
+        for k in ("token", "userId", "userName"):
+            self.cfg.pop(k, None)
+        self._save()
+        return self.status()
+
+    def status(self) -> dict:
+        return {"ok": True, "ready": self.ready, "server": self.cfg.get("server", ""),
+                "serverName": self.cfg.get("serverName", ""), "user": self.cfg.get("userName", "")}
+
+    # ---- browsing --------------------------------------------------------
+
+    @staticmethod
+    def _norm(it: dict) -> dict:
+        t = it.get("Type", "")
+        sub = ""
+        if t == "Audio":
+            sub = ", ".join(it.get("Artists") or []) or it.get("AlbumArtist", "")
+        elif t == "MusicAlbum":
+            sub = " · ".join(x for x in [it.get("AlbumArtist", ""), str(it.get("ProductionYear") or "")] if x)
+        elif t == "Episode":
+            s, e = it.get("ParentIndexNumber"), it.get("IndexNumber")
+            code = f"S{s}E{e}" if s is not None and e is not None else ""
+            sub = " · ".join(x for x in [it.get("SeriesName", ""), code] if x)
+        elif t in ("Movie", "Series"):
+            sub = str(it.get("ProductionYear") or "")
+        elif t == "Season":
+            sub = it.get("SeriesName", "")
+        elif t in ("Playlist", "MusicArtist"):
+            n = it.get("ChildCount") or it.get("RecursiveItemCount")
+            sub = f"{n} items" if n else ""
+        ud = it.get("UserData") or {}
+        return {"id": it.get("Id"), "name": it.get("Name", "?"), "type": t, "sub": sub,
+                "runtime": _jf_ticks_to_s(it.get("RunTimeTicks")),
+                "resume": _jf_ticks_to_s(ud.get("PlaybackPositionTicks")),
+                "played": bool(ud.get("Played")), "seriesId": it.get("SeriesId"), "seasonId": it.get("SeasonId"),
+                "albumId": it.get("AlbumId"), "artist": ", ".join(it.get("Artists") or []) or it.get("AlbumArtist", ""),
+                "album": it.get("Album", ""), "hasArt": bool((it.get("ImageTags") or {}).get("Primary"))}
+
+    async def browse(self, view: str, parent: str = "", term: str = "", start: int = 0) -> dict:
+        uid = self.cfg["userId"]
+        page = {"StartIndex": start, "Limit": 200}
+        sort = {"SortBy": "SortName", "SortOrder": "Ascending"}
+        recent = {"SortBy": "DateCreated", "SortOrder": "Descending", "Limit": 60}
+        rec = {"Recursive": "true"}
+        if view == "albums":
+            res = await self.items({**rec, **sort, **page, "IncludeItemTypes": "MusicAlbum"})
+        elif view == "recent_albums":
+            res = await self.items({**rec, **recent, "IncludeItemTypes": "MusicAlbum"})
+        elif view == "artists":
+            res = await self.call("GET", "/Artists/AlbumArtists", {"userId": uid, **sort, **page, "Fields": JF_FIELDS})
+        elif view == "playlists":
+            res = await self.items({**rec, **sort, **page, "IncludeItemTypes": "Playlist", "MediaTypes": "Audio"})
+        elif view == "movies":
+            res = await self.items({**rec, **sort, **page, "IncludeItemTypes": "Movie"})
+        elif view == "recent_movies":
+            res = await self.items({**rec, **recent, "IncludeItemTypes": "Movie"})
+        elif view == "shows":
+            res = await self.items({**rec, **sort, **page, "IncludeItemTypes": "Series"})
+        elif view == "resume":
+            p = {"userId": uid, "MediaTypes": "Video", "Limit": 40, "Fields": JF_FIELDS}
+            try:
+                res = await self.call("GET", "/UserItems/Resume", p)
+            except FileNotFoundError:
+                res = await self.call("GET", f"/Users/{uid}/Items/Resume", p)
+        elif view == "nextup":
+            res = await self.call("GET", "/Shows/NextUp", {"userId": uid, "Limit": 40, "Fields": JF_FIELDS})
+        elif view == "search":
+            if not term.strip():
+                return {"ok": True, "items": [], "total": 0}
+            res = await self.items({**rec, "searchTerm": term.strip(), "Limit": 60,
+                                    "IncludeItemTypes": "Movie,Series,Episode,MusicAlbum,MusicArtist,Audio,Playlist"})
+        elif view == "children":
+            res = await self.children(parent)
+        else:
+            raise ValueError("Unknown list")
+        items = res.get("Items", []) if isinstance(res, dict) else []
+        total = res.get("TotalRecordCount", len(items)) if isinstance(res, dict) else len(items)
+        return {"ok": True, "items": [self._norm(i) for i in items], "total": total}
+
+    async def item(self, item_id: str) -> dict:
+        try:
+            return await self.call("GET", f"/Items/{item_id}", {"userId": self.cfg["userId"]})
+        except FileNotFoundError:
+            return await self.call("GET", f"/Users/{self.cfg['userId']}/Items/{item_id}")
+
+    async def children(self, parent: str) -> dict:
+        uid = self.cfg["userId"]
+        it = await self.item(parent)
+        t = it.get("Type")
+        if t == "MusicAlbum":
+            return await self.items({"ParentId": parent, "IncludeItemTypes": "Audio",
+                                     "SortBy": "ParentIndexNumber,IndexNumber,SortName"})
+        if t == "MusicArtist":
+            return await self.items({"Recursive": "true", "IncludeItemTypes": "MusicAlbum", "AlbumArtistIds": parent,
+                                     "SortBy": "ProductionYear,SortName", "SortOrder": "Descending"})
+        if t == "Playlist":
+            return await self.call("GET", f"/Playlists/{parent}/Items", {"userId": uid, "Fields": JF_FIELDS})
+        if t == "Series":
+            return await self.call("GET", f"/Shows/{parent}/Seasons", {"userId": uid, "Fields": JF_FIELDS})
+        if t == "Season":
+            return await self.call("GET", f"/Shows/{it.get('SeriesId')}/Episodes",
+                                   {"userId": uid, "seasonId": parent, "Fields": JF_FIELDS})
+        return await self.items({"ParentId": parent, "SortBy": "SortName"})
+
+    # ---- what to play ------------------------------------------------------
+
+    async def queue(self, item_id: str, context: str = "", shuffle: bool = False) -> list:
+        """The list to play: the picked item and what comes after it (rest of
+        the album, playlist or season), or a whole album / artist / playlist."""
+        uid = self.cfg["userId"]
+        if item_id == "__all_music__":
+            res = await self.items({"Recursive": "true", "IncludeItemTypes": "Audio", "SortBy": "Random", "Limit": 300})
+            return [self._norm(i) for i in res.get("Items", [])]
+        it = await self.item(item_id)
+        t = it.get("Type")
+        if t in ("MusicAlbum", "Playlist", "Season"):
+            items = (await self.children(item_id)).get("Items", [])
+        elif t == "MusicArtist":
+            items = (await self.items({"Recursive": "true", "IncludeItemTypes": "Audio", "ArtistIds": item_id,
+                                       "SortBy": "Album,ParentIndexNumber,IndexNumber,SortName"})).get("Items", [])
+        elif t == "Series":
+            up = await self.call("GET", "/Shows/NextUp", {"userId": uid, "seriesId": item_id, "Limit": 1})
+            first = (up or {}).get("Items") or []
+            if not first:
+                eps = await self.call("GET", f"/Shows/{item_id}/Episodes", {"userId": uid, "Limit": 1})
+                first = (eps or {}).get("Items") or []
+            if not first:
+                return []
+            return await self.queue(first[0]["Id"])
+        elif t in ("Audio", "Episode"):
+            ctx = context or (it.get("AlbumId") if t == "Audio" else it.get("SeasonId")) or ""
+            items = (await self.children(ctx)).get("Items", []) if ctx else [it]
+            ids = [i.get("Id") for i in items]
+            items = items[ids.index(item_id):] if item_id in ids else [it]
+        else:
+            items = [it]
+        out = []
+        for i in items:
+            if i.get("Type") not in ("Audio", "Movie", "Episode", "Video", "MusicVideo"):
+                continue
+            n = self._norm(i)
+            audio = n["type"] == "Audio"
+            out.append({"id": n["id"], "kind": "audio" if audio else "video", "title": n["name"], "sub": n["sub"],
+                        "artist": n["artist"] if audio else "", "album": n["album"], "runtime": n["runtime"],
+                        "resume": n["resume"],
+                        "artId": (n["albumId"] or n["id"]) if audio else (n["id"] if n["hasArt"] else n["seriesId"])})
+        if shuffle:
+            import random
+            random.shuffle(out)
+        return out
+
+    def page_url(self, kind: str) -> str:
+        return self.cfg["server"] + JF_PAGE + ("#couchpip-music" if kind == "audio" else "#couchpip-video")
+
+    def player_cfg(self) -> dict:
+        return {"token": self.cfg["token"], "userId": self.cfg["userId"], "deviceId": self.cfg["deviceId"]}
+
+
+# --------------------------------------------------------------------------
 # Plugin
 # --------------------------------------------------------------------------
 
@@ -1253,6 +1739,105 @@ class Plugin:
             await self._install_helper()
         return {"ok": True, "opts": self.opts}
 
+    # ---- Jellyfin -----------------------------------------------------------
+
+    def _jf(self) -> Jellyfin:
+        if getattr(self, "jellyfin", None) is None:
+            settings = getattr(decky, "DECKY_PLUGIN_SETTINGS_DIR", None) if "decky" in globals() else None
+            self.jellyfin = Jellyfin(settings or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".settings"))
+        return self.jellyfin
+
+    async def _jf_safe(self, coro):
+        try:
+            return await coro
+        except Exception as e:
+            return {"ok": False, "error": str(e) or e.__class__.__name__}
+
+    async def jf_status(self):
+        return self._jf().status()
+
+    async def jf_login(self, server: str, username: str, password: str):
+        res = await self._jf_safe(self._jf().login(server, username, password))
+        if res.get("ok"):
+            log.info("Jellyfin: signed in")
+        return res
+
+    async def jf_logout(self):
+        return await self._jf_safe(self._jf().logout())
+
+    async def jf_browse(self, view: str, parent: str = "", term: str = "", start: int = 0):
+        if not self._jf().ready:
+            return {"ok": False, "error": "Set up Jellyfin first"}
+        return await self._jf_safe(self._jf().browse(view, parent or "", term or "", int(start or 0)))
+
+    async def jf_prepare(self, item_id: str, context: str = "", shuffle: bool = False, resume: bool = False):
+        """Work out what to play. The panel then opens the returned page in the
+        picture and calls jf_start."""
+        jf = self._jf()
+        if not jf.ready:
+            return {"ok": False, "error": "Set up Jellyfin first"}
+
+        async def run():
+            queue = await jf.queue(item_id, context or "", bool(shuffle))
+            if not queue:
+                return {"ok": False, "error": "Nothing to play there"}
+            self.jf_pending = {"queue": queue, "resume": bool(resume)}
+            kind = queue[0]["kind"]
+            return {"ok": True, "kind": kind, "url": jf.page_url(kind), "title": queue[0]["title"], "count": len(queue)}
+
+        return await self._jf_safe(run())
+
+    async def jf_start(self, url: str):
+        """Connect to the picture once it shows the server's page, then play."""
+        pending = getattr(self, "jf_pending", None)
+        if not pending:
+            return {"ok": False, "error": "Nothing to play"}
+        jf = self._jf()
+        origin = jf.cfg["server"].split("/", 3)
+        origin = "/".join(origin[:3])
+        for _ in range(40):
+            a = await self.attach(url)
+            if a.get("ok"):
+                try:
+                    ready = await self._eval(
+                        f"location.origin === {json.dumps(origin)} && location.pathname.endsWith('{JF_PAGE}') "
+                        "&& document.readyState !== 'loading'")
+                except Exception:
+                    ready = False
+                if ready:
+                    break
+            await asyncio.sleep(0.5)
+        else:
+            return {"ok": False, "error": "The picture didn't open the Jellyfin server. Is the address right?"}
+        try:
+            await self._eval(JS_JF.replace("__VERSION__", json.dumps(PLUGIN_VERSION)))
+            if any(t["kind"] == "video" for t in pending["queue"]):
+                has_hls = await self._eval("!!window.Hls")
+                if not has_hls:
+                    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "hls.light.min.js")
+                    with open(path, encoding="utf-8") as f:
+                        await self._send("Runtime.evaluate", {"expression": f.read(), "returnByValue": True}, timeout=20)
+            res = await self._send("Runtime.evaluate", {
+                "expression": f"window.__cpip_jf.load({json.dumps(jf.player_cfg())}, {json.dumps(pending['queue'])}, 0, "
+                              f"{'true' if pending['resume'] else 'false'})",
+                "returnByValue": True, "userGesture": True, "awaitPromise": True}, timeout=25)
+        except Exception as e:
+            return {"ok": False, "error": f"Couldn't start playing: {e}"}
+        self.jf_pending = None
+        val = res.get("result", {}).get("value") if isinstance(res, dict) else None
+        return {"ok": True, "result": val}
+
+    async def jf_control(self, action: str):
+        if action not in ("toggle", "next", "prev", "stop", "status"):
+            return {"ok": False, "error": "Unknown action"}
+        expr = (f"window.__cpip_jf ? Promise.resolve(window.__cpip_jf.{action}()) : null")
+        try:
+            res = await self._send("Runtime.evaluate", {"expression": expr, "returnByValue": True,
+                                                        "userGesture": True, "awaitPromise": True}, timeout=25)
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "result": res.get("result", {}).get("value")}
+
     async def detach(self):
         if self.session:
             self.session.close()
@@ -1260,10 +1845,10 @@ class Plugin:
         self.helper_script_id = None
         return {"ok": True}
 
-    async def _send(self, method: str, params: dict | None = None):
+    async def _send(self, method: str, params: dict | None = None, timeout: float = 5.0):
         if not self.session or not self.session.alive:
             raise ConnectionError("Not connected to the PiP page")
-        return await self.session.send(method, params)
+        return await self.session.send(method, params, timeout=timeout)
 
     async def _eval(self, expression: str):
         res = await self._send(
