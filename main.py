@@ -409,6 +409,183 @@ JS_HELPER = r"""
   applyLook();
   document.addEventListener('DOMContentLoaded', applyLook);
 
+  // Music visualizer: spectrum bars drawn over the bottom of the picture from
+  // whatever the page is playing (Jellyfin, YouTube...). "Visualizer only"
+  // hides the website so just the bars and song title float over the game.
+  if (!window.__cpip_viz) {
+    const COLORS = ['#cba6f7', '#f5c2e7', '#eba0ac', '#fab387', '#f9e2af', '#a6e3a1',
+      '#94e2d5', '#89dceb', '#74c7ec', '#89b4fa', '#b4befe'];  // Catppuccin Mocha
+    const V = window.__cpip_viz = { opts: {}, ctx: null, analyser: null, mix: null, hooked: new WeakSet(),
+      sources: 0, canvas: null, raf: 0, levels: [], peaks: [], loud: 0.25, last: '' };
+
+    // Web Audio only sees the sound of same-site media (or the browser's own
+    // blob streams). Hooking other media would make it silent, so skip it.
+    const canHook = (el) => {
+      if (el.srcObject) return false;
+      const src = el.currentSrc || el.src;
+      if (!src) return false;
+      try {
+        const u = new URL(src, location.href);
+        return u.protocol === 'blob:' || u.origin === location.origin || el.crossOrigin !== null;
+      } catch (e) { return false; }
+    };
+    const ensureCtx = async () => {
+      if (!V.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) { V.last = 'no Web Audio'; return false; }
+        V.ctx = new AC();
+        V.mix = V.ctx.createGain();
+        V.analyser = V.ctx.createAnalyser();
+        V.analyser.fftSize = 4096;
+        V.analyser.smoothingTimeConstant = 0.72;
+        V.mix.connect(V.analyser);
+      }
+      if (V.ctx.state !== 'running') {
+        try { await Promise.race([V.ctx.resume(), new Promise((r) => setTimeout(r, 800))]); } catch (e) {}
+      }
+      return V.ctx.state === 'running';
+    };
+    const hook = async (el) => {
+      if (!V.opts.viz || !(el instanceof HTMLMediaElement) || V.hooked.has(el) || !canHook(el)) return;
+      // Never route sound through a stopped audio engine: it would go quiet.
+      if (!(await ensureCtx())) { V.last = 'audio engine not running'; return; }
+      if (V.hooked.has(el)) return;
+      try {
+        const src = V.ctx.createMediaElementSource(el);
+        src.connect(V.ctx.destination);
+        src.connect(V.mix);
+        V.hooked.add(el);
+        V.sources++;
+        V.last = 'listening to ' + el.tagName.toLowerCase();
+      } catch (e) { V.hooked.add(el); V.last = 'hook failed: ' + e.message; }
+    };
+    document.addEventListener('playing', (e) => hook(e.target), true);
+    try {
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        const r = play.apply(this, arguments);
+        const el = this;
+        Promise.resolve(r).then(() => hook(el), () => {});
+        return r;
+      };
+    } catch (e) {}
+    const hookAll = () => document.querySelectorAll('audio,video').forEach((el) => { if (!el.paused) hook(el); });
+
+    const ensureCanvas = () => {
+      if (V.canvas && V.canvas.isConnected) return V.canvas;
+      const c = document.createElement('canvas');
+      c.id = '__cpip_viz';
+      c.style.cssText = 'position:fixed;left:0;bottom:0;width:100vw;pointer-events:none;' +
+        'z-index:2147483644;visibility:visible !important;display:block;';
+      (document.documentElement).appendChild(c);
+      V.canvas = c;
+      return c;
+    };
+    const applyOnly = () => {
+      let s = document.getElementById('__cpip_viz_only');
+      if (!(V.opts.viz && V.opts.vizOnly)) { if (s) s.remove(); return; }
+      if (!s) {
+        s = document.createElement('style');
+        s.id = '__cpip_viz_only';
+        (document.head || document.documentElement).appendChild(s);
+      }
+      s.textContent = 'html, body { background: transparent !important; background-image: none !important; } ' +
+        'body { visibility: hidden !important; } #__cpip_cursor { visibility: visible !important; }';
+    };
+
+    const songTitle = () => {
+      const m = navigator.mediaSession && navigator.mediaSession.metadata;
+      if (!m || !m.title) return '';
+      return m.artist ? m.title + '  ·  ' + m.artist : m.title;
+    };
+    const anyPlaying = () => [...document.querySelectorAll('audio,video')].some((el) => !el.paused && V.hooked.has(el));
+
+    const draw = () => {
+      V.raf = 0;
+      if (!V.opts.viz) { if (V.canvas) V.canvas.remove(); V.canvas = null; return; }
+      V.raf = requestAnimationFrame(draw);
+      const c = ensureCanvas();
+      const only = !!V.opts.vizOnly;
+      const dpr = window.devicePixelRatio || 1;
+      const cssH = Math.round(innerHeight * Math.min(1, Math.max(0.1, Number(V.opts.vizHeight) || 0.35)));
+      const W = Math.round(innerWidth * dpr), H = Math.round(cssH * dpr);
+      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.height = cssH + 'px'; }
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, W, H);
+
+      const n = Math.max(12, Math.min(72, Math.floor(innerWidth / 16)));
+      if (V.levels.length !== n) { V.levels = new Array(n).fill(0); V.peaks = new Array(n).fill(0); }
+      const playing = V.analyser && anyPlaying();
+      if (playing) {
+        const bins = V.analyser.frequencyBinCount;
+        const data = new Uint8Array(bins);
+        V.analyser.getByteFrequencyData(data);
+        const hzPerBin = V.ctx.sampleRate / 2 / bins;
+        const lo = 40, hi = 16000;
+        let frameMax = 0;
+        const raw = [];
+        for (let i = 0; i < n; i++) {
+          const f0 = lo * Math.pow(hi / lo, i / n), f1 = lo * Math.pow(hi / lo, (i + 1) / n);
+          const b0 = Math.max(1, Math.floor(f0 / hzPerBin)), b1 = Math.max(b0 + 1, Math.ceil(f1 / hzPerBin));
+          let sum = 0;
+          for (let b = b0; b < b1 && b < bins; b++) sum = Math.max(sum, data[b]);
+          const v = sum / 255;
+          raw.push(v);
+          frameMax = Math.max(frameMax, v);
+        }
+        // Follow the overall loudness, so quiet songs and low volume still move.
+        V.loud = Math.max(0.25, frameMax > V.loud ? frameMax : V.loud * 0.995);
+        for (let i = 0; i < n; i++) V.levels[i] = Math.max(V.levels[i] * 0.82, Math.pow(raw[i] / V.loud, 1.6));
+      } else {
+        for (let i = 0; i < n; i++) V.levels[i] *= 0.9;
+      }
+
+      const grad = g.createLinearGradient(0, 0, W, 0);
+      COLORS.forEach((col, i) => grad.addColorStop(i / (COLORS.length - 1), col));
+      const top = only ? 34 * dpr : 6 * dpr;
+      const room = H - top - 4 * dpr;
+      const slot = W / n, bw = Math.max(2 * dpr, slot * 0.62), r = Math.min(bw / 2, 6 * dpr);
+      g.fillStyle = grad;
+      g.globalAlpha = 0.92;
+      for (let i = 0; i < n; i++) {
+        const h = Math.max(2 * dpr, V.levels[i] * room);
+        const x = i * slot + (slot - bw) / 2, y = H - h;
+        g.beginPath();
+        if (g.roundRect) g.roundRect(x, y, bw, h, [r, r, 0, 0]); else g.rect(x, y, bw, h);
+        g.fill();
+        V.peaks[i] = Math.max(V.peaks[i] - 0.006, V.levels[i]);
+        g.fillRect(x, H - Math.max(2 * dpr, V.peaks[i] * room) - 5 * dpr, bw, 2 * dpr);
+      }
+      g.globalAlpha = 1;
+
+      if (only) {
+        const text = songTitle() || (V.sources ? '' : 'Waiting for music…');
+        if (text) {
+          g.font = `600 ${Math.round(16 * dpr)}px system-ui, sans-serif`;
+          g.textBaseline = 'top';
+          g.shadowColor = 'rgba(17,17,27,.9)';
+          g.shadowBlur = 6 * dpr;
+          g.fillStyle = '#cdd6f4';
+          g.fillText(text, 12 * dpr, 8 * dpr, W - 24 * dpr);
+          g.shadowBlur = 0;
+        }
+      }
+    };
+
+    V.update = (opts) => {
+      V.opts = { viz: !!opts.viz, vizOnly: !!opts.vizOnly, vizHeight: opts.vizHeight };
+      applyOnly();
+      if (V.opts.viz) {
+        hookAll();
+        if (!V.raf) V.raf = requestAnimationFrame(draw);
+      }
+    };
+    V.status = () => ({ on: V.opts.viz, only: V.opts.vizOnly, sources: V.sources,
+      engine: V.ctx ? V.ctx.state : 'none', last: V.last });
+    document.addEventListener('DOMContentLoaded', applyOnly);
+  }
+  window.__cpip_viz.update(OPTS);
+
   if (window.__cpip) {
     Object.assign(window.__cpip.opts, OPTS);
     if (typeof OPTS.volume === 'number') window.__cpip.setVolume(OPTS.volume);
@@ -770,7 +947,8 @@ def _is_steam_page(url: str) -> bool:
 class Plugin:
     session: CDPSession | None = None
     lock: asyncio.Lock | None = None
-    opts: dict = {"autofill": True, "safe": False, "dark": "prefer", "opacity": 1.0}
+    opts: dict = {"autofill": True, "safe": False, "dark": "prefer", "opacity": 1.0,
+                  "viz": False, "vizOnly": False, "vizHeight": 0.35}
     helper_script_id: str | None = None
 
     async def _main(self):
@@ -860,6 +1038,8 @@ class Plugin:
             return
         dark = self.opts.get("dark", "off")
         opacity = float(self.opts.get("opacity", 1.0))
+        # "Visualizer only" also needs the see-through background.
+        clear = opacity < 0.999 or (self.opts.get("viz") and self.opts.get("vizOnly") and not self.opts.get("safe"))
         steps = [
             # Tell sites you prefer dark mode, so the ones with a dark theme use it.
             ("Emulation.setEmulatedMedia",
@@ -868,7 +1048,7 @@ class Plugin:
             ("Emulation.setAutoDarkModeOverride", {"enabled": True} if dark == "force" else {}),
             # Transparent background behind the page, for the transparency slider.
             ("Emulation.setDefaultBackgroundColorOverride",
-             {"color": {"r": 0, "g": 0, "b": 0, "a": 0}} if opacity < 0.999 else {}),
+             {"color": {"r": 0, "g": 0, "b": 0, "a": 0}} if clear else {}),
         ]
         for method, params in steps:
             try:
@@ -898,7 +1078,8 @@ class Plugin:
             log.warning(f"couldn't run page helper: {e}")
 
     async def set_options(self, autofill: bool, safe: bool = False, dark: str = "prefer", opacity: float = 1.0,
-                          volume: float | None = None):
+                          volume: float | None = None, viz: bool = False, viz_only: bool = False,
+                          viz_height: float = 0.35):
         was_safe = bool(self.opts.get("safe"))
         try:
             opacity = min(1.0, max(0.2, float(opacity)))
@@ -910,6 +1091,11 @@ class Plugin:
             self.opts["volume"] = None if volume is None else min(1.0, max(0.0, float(volume)))
         except (TypeError, ValueError):
             self.opts["volume"] = None
+        try:
+            viz_height = min(1.0, max(0.1, float(viz_height)))
+        except (TypeError, ValueError):
+            viz_height = 0.35
+        self.opts.update({"viz": bool(viz), "vizOnly": bool(viz_only), "vizHeight": viz_height})
         if self.session and self.session.alive:
             await self._apply_view_settings()
         if not (self.session and self.session.alive):

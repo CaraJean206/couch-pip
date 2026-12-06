@@ -286,7 +286,7 @@ var import_react4 = __toESM(require_react(), 1);
 // src/store.ts
 var import_react3 = __toESM(require_react(), 1);
 var STORAGE_KEY = "couch-pip";
-var PERSISTED = ["position", "margin", "size", "url", "bookmarks", "useDevicePixels", "autofill", "posX", "posY", "safe", "dark", "opacity", "volume"];
+var PERSISTED = ["position", "margin", "size", "url", "bookmarks", "useDevicePixels", "autofill", "posX", "posY", "safe", "dark", "opacity", "volume", "viz", "vizOnly", "vizHeight"];
 var defaults = {
   viewMode: 3 /* Closed */,
   previousMode: 2 /* Picture */,
@@ -306,7 +306,10 @@ var defaults = {
   remoteGuideTop: null,
   dark: "prefer",
   opacity: 1,
-  volume: null
+  volume: null,
+  viz: false,
+  vizOnly: false,
+  vizHeight: 0.35
 };
 var load = () => {
   try {
@@ -321,6 +324,10 @@ var load = () => {
     state2.opacity = Math.min(1, Math.max(0.3, state2.opacity));
     if (typeof state2.volume !== "number" || !isFinite(state2.volume)) state2.volume = null;
     else state2.volume = Math.min(1, Math.max(0, state2.volume));
+    state2.viz = state2.viz === true;
+    state2.vizOnly = state2.vizOnly === true;
+    if (typeof state2.vizHeight !== "number" || !isFinite(state2.vizHeight)) state2.vizHeight = defaults.vizHeight;
+    state2.vizHeight = Math.min(1, Math.max(0.1, state2.vizHeight));
     return state2;
   } catch {
     return { ...defaults };
@@ -538,11 +545,11 @@ var computeBounds = (s, obs) => {
   }
   return { x: Math.round(x), y: Math.round(y), width, height };
 };
-var useAutoAttach = (url, autofill, safe, dark, opacity, volume) => {
+var useAutoAttach = (url, autofill, safe, dark, opacity, volume, viz, vizOnly, vizHeight) => {
   (0, import_react4.useEffect)(() => {
     let cancelled = false;
     (async () => {
-      await setOptions(autofill, safe, dark, opacity, volume);
+      await setOptions(autofill, safe, dark, opacity, volume, viz, vizOnly, vizHeight);
       if (safe && dark === "off" && opacity >= 0.999) return;
       const r = await ensureAttached(url, 20);
       if (!cancelled && !r.ok) console.warn("Couch PiP: couldn't connect to page", r.error);
@@ -550,11 +557,11 @@ var useAutoAttach = (url, autofill, safe, dark, opacity, volume) => {
     return () => {
       cancelled = true;
     };
-  }, [url, autofill, safe, dark, opacity, volume]);
+  }, [url, autofill, safe, dark, opacity, volume, viz, vizOnly, vizHeight]);
 };
 var Pip = () => {
   const s = useStore();
-  useAutoAttach(s.url, s.autofill, s.safe, s.dark, s.opacity, s.volume);
+  useAutoAttach(s.url, s.autofill, s.safe, s.dark, s.opacity, s.volume, s.viz, s.vizOnly, s.vizHeight);
   const obs = useObstructions();
   const bounds = computeBounds(s, s.viewMode === 4 /* Remote */ ? { nav: 0, qam: 0 } : obs);
   return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
@@ -1134,7 +1141,7 @@ var RemoteModal = ({ closeModal }) => {
 var showRemote = () => (0, import_ui4.showModal)(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(RemoteModal, {}));
 
 // src/updates.ts
-var VERSION = true ? "0.4.11" : "0.0.0";
+var VERSION = true ? "0.5.0" : "0.0.0";
 var VERSION_URL = "https://raw.githubusercontent.com/CaraJean206/couch-pip/main/version.json";
 var isNewer = (a, b) => {
   const pa = a.split(".").map((n) => parseInt(n, 10) || 0);
@@ -1530,6 +1537,44 @@ var Settings = () => {
           onChange: (v) => setState({ opacity: 1 - v / 100 })
         }
       ) })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.PanelSection, { title: "Music visualizer", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        import_ui5.ToggleField,
+        {
+          label: "Music visualizer",
+          description: s.safe ? "Turn off Safe mode to use it" : "Bars that move with the music, for Jellyfin, YouTube and other sites",
+          checked: s.viz,
+          disabled: s.safe,
+          onChange: (v) => setState({ viz: v })
+        }
+      ) }),
+      s.viz && !s.safe && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          import_ui5.ToggleField,
+          {
+            label: "Visualizer only",
+            description: "Hide the website: just the bars and song title over your game. Turn off to use the remote.",
+            checked: s.vizOnly,
+            onChange: (v) => setState({ vizOnly: v })
+          }
+        ) }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          import_ui5.SliderField,
+          {
+            label: "Visualizer height",
+            description: "Share of the picture's height",
+            value: Math.round(s.vizHeight * 100),
+            min: 10,
+            max: 100,
+            step: 5,
+            showValue: true,
+            valueSuffix: "%",
+            resetValue: 35,
+            onChange: (v) => setState({ vizHeight: v / 100 })
+          }
+        ) })
+      ] })
     ] }),
     s.viewMode === 2 /* Picture */ && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.PanelSection, { title: "Picture", children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(PositionGrid, {}) }),

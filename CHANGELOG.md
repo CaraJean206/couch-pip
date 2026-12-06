@@ -3,6 +3,17 @@
 All versions of Couch PiP, newest first. Every version was tested on a Steam
 Machine before the next one was made.
 
+## 0.5.0: Music visualizer
+
+- New **Music visualizer** section: spectrum bars in Catppuccin colors move
+  with whatever the page plays, for example a Jellyfin music library or
+  YouTube. A **Visualizer height** slider sets how tall they are.
+- **Visualizer only** hides the website and its background, so just the bars
+  and the song title float over your game. Turn it off to use the remote.
+- Only sound from the site itself is used (Jellyfin's own web player, YouTube);
+  media streamed from another address is left alone, so it never goes quiet.
+- Not available in Safe mode, which doesn't change pages.
+
 ## 0.4.11: Controller no longer gets stuck in the picture
 
 - After using the remote to click in a page (for example to start a video),
