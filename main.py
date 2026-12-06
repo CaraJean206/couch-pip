@@ -328,7 +328,14 @@ JS_MEDIA = r"""
   const action = %s, amount = %s;
   const vids = [...document.querySelectorAll('video')]
     .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight);
-  const v = vids.find(v => v.readyState > 0) || vids[0];
+  let v = vids.find(v => v.readyState > 0) || vids[0];
+  // Music (Jellyfin and other players use an audio element): use it when no
+  // video is playing.
+  const viz = window.__cpip_viz;
+  const music = [...document.querySelectorAll('audio')].find(a => !a.paused) ||
+    (viz && viz.active && viz.active.tagName === 'AUDIO' ? viz.active : null) ||
+    [...document.querySelectorAll('audio')].find(a => a.readyState > 0);
+  if (music && (!v || v.paused || v.readyState === 0) && !['fill', 'videoonly'].includes(action)) v = music;
   if (!v) return 'No video on this page';
   switch (action) {
     case 'toggle':
@@ -409,14 +416,16 @@ JS_HELPER = r"""
   applyLook();
   document.addEventListener('DOMContentLoaded', applyLook);
 
-  // Music visualizer: spectrum bars drawn over the bottom of the picture from
-  // whatever the page is playing (Jellyfin, YouTube...). "Visualizer only"
-  // hides the website so just the bars and song title float over the game.
+  // Music visualizer, two looks:
+  // - bars: spectrum bars over the bottom of the website
+  // - music player ("vizOnly"): the website is hidden and a slim see-through
+  //   player strip (art, song, progress, bars, play/pause) sits along the bottom.
+  // Both use whatever the page is playing (Jellyfin, YouTube...).
   if (!window.__cpip_viz) {
     const COLORS = ['#cba6f7', '#f5c2e7', '#eba0ac', '#fab387', '#f9e2af', '#a6e3a1',
       '#94e2d5', '#89dceb', '#74c7ec', '#89b4fa', '#b4befe'];  // Catppuccin Mocha
     const V = window.__cpip_viz = { opts: {}, ctx: null, analyser: null, mix: null, hooked: new WeakSet(),
-      sources: 0, canvas: null, raf: 0, levels: [], peaks: [], loud: 0.25, last: '' };
+      sources: 0, active: null, canvas: null, player: null, raf: 0, levels: [], peaks: [], loud: 0.25, last: '' };
 
     // Web Audio only sees the sound of same-site media (or the browser's own
     // blob streams). Hooking other media would make it silent, so skip it.
@@ -446,7 +455,9 @@ JS_HELPER = r"""
       return V.ctx.state === 'running';
     };
     const hook = async (el) => {
-      if (!V.opts.viz || !(el instanceof HTMLMediaElement) || V.hooked.has(el) || !canHook(el)) return;
+      if (!(el instanceof HTMLMediaElement)) return;
+      if (!el.paused) V.active = el;
+      if (!V.opts.viz || V.hooked.has(el) || !canHook(el)) return;
       // Never route sound through a stopped audio engine: it would go quiet.
       if (!(await ensureCtx())) { V.last = 'audio engine not running'; return; }
       if (V.hooked.has(el)) return;
@@ -471,16 +482,139 @@ JS_HELPER = r"""
     } catch (e) {}
     const hookAll = () => document.querySelectorAll('audio,video').forEach((el) => { if (!el.paused) hook(el); });
 
+    // The media the player shows: the one playing, else the last one that played.
+    V.media = () => {
+      const all = [...document.querySelectorAll('audio,video')];
+      return all.find((el) => !el.paused) || (V.active && !V.active.paused ? V.active : null) ||
+        V.active || all.find((el) => el.readyState > 0) || null;
+    };
+
+    // ---- bars over the page -------------------------------------------
     const ensureCanvas = () => {
       if (V.canvas && V.canvas.isConnected) return V.canvas;
       const c = document.createElement('canvas');
       c.id = '__cpip_viz';
       c.style.cssText = 'position:fixed;left:0;bottom:0;width:100vw;pointer-events:none;' +
         'z-index:2147483644;visibility:visible !important;display:block;';
-      (document.documentElement).appendChild(c);
+      document.documentElement.appendChild(c);
       V.canvas = c;
       return c;
     };
+
+    // ---- music player strip ----------------------------------------------
+    // Built with DOM calls (sites like YouTube block inserting raw HTML), in a
+    // shadow root so the site's styles can't reach it. Sized from the picture's
+    // height, so it fits any picture size.
+    const NS = 'http://www.w3.org/2000/svg';
+    const icon = (d, fill) => {
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      const p = document.createElementNS(NS, 'path');
+      p.setAttribute('d', d);
+      p.setAttribute('fill', fill);
+      svg.appendChild(p);
+      return { svg, p };
+    };
+    const PAUSE = 'M6 4h4v16H6zM14 4h4v16h-4z', PLAY = 'M7 4v16l13-8z';
+    const PLAYER_CSS = `
+      :host { all: initial; }
+      .strip { position: fixed; left: .875em; right: .875em; bottom: .875em; height: 5.75em; box-sizing: border-box;
+        display: flex; align-items: center; gap: .875em; padding: .75em .875em; border-radius: 1.125em;
+        background: rgba(30,30,46,.62); box-shadow: 0 .5em 1.75em rgba(17,17,27,.5);
+        font-family: Inter, system-ui, sans-serif; color: #cdd6f4; z-index: 2147483644; pointer-events: auto; }
+      .art { width: 4em; height: 4em; flex: none; border-radius: .625em; background: #45475a center / cover no-repeat;
+        display: flex; align-items: center; justify-content: center; }
+      .art svg { width: 1.75em; height: 1.75em; }
+      .art.has svg { display: none; }
+      .text { width: 10.625em; flex: none; min-width: 0; display: flex; flex-direction: column; gap: .125em; }
+      .title { font-size: 1.0625em; font-weight: 700; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .artist { font-size: .8125em; color: #bac2de; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .track { height: .1875em; border-radius: .125em; background: rgba(205,214,244,.18); margin-top: .375em; }
+      .fill { height: 100%; width: 0; border-radius: .125em; background: #cba6f7; }
+      canvas { flex: 1 1 auto; min-width: 0; height: 3.5em; display: block; }
+      button { all: unset; flex: none; width: 3em; height: 3em; border-radius: 50%; background: #cba6f7; cursor: pointer;
+        display: flex; align-items: center; justify-content: center; }
+      button:focus-visible { outline: .2em solid #b4befe; outline-offset: .15em; }
+      button svg { width: 1.25em; height: 1.25em; }
+    `;
+    const ensurePlayer = () => {
+      if (V.player && V.player.host.isConnected) return V.player;
+      const host = document.createElement('div');
+      host.id = '__cpip_player';
+      host.style.cssText = 'visibility:visible !important;display:block !important;';
+      const root = host.attachShadow({ mode: 'open' });
+      const style = document.createElement('style');
+      style.textContent = PLAYER_CSS;
+      const strip = document.createElement('div');
+      strip.className = 'strip';
+      const art = document.createElement('div');
+      art.className = 'art';
+      art.setAttribute('role', 'img');
+      art.setAttribute('aria-label', 'Album art');
+      const note = document.createElementNS(NS, 'svg');
+      note.setAttribute('viewBox', '0 0 24 24');
+      note.setAttribute('aria-hidden', 'true');
+      note.setAttribute('fill', 'none');
+      note.setAttribute('stroke', '#cba6f7');
+      note.setAttribute('stroke-width', '1.6');
+      for (const [tag, attrs] of [['path', { d: 'M9 18V5l12-2v13' }], ['circle', { cx: 6, cy: 18, r: 3 }], ['circle', { cx: 18, cy: 16, r: 3 }]]) {
+        const e = document.createElementNS(NS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        note.appendChild(e);
+      }
+      art.appendChild(note);
+      const text = document.createElement('div');
+      text.className = 'text';
+      const title = document.createElement('div');
+      title.className = 'title';
+      const artist = document.createElement('div');
+      artist.className = 'artist';
+      const track = document.createElement('div');
+      track.className = 'track';
+      const fill = document.createElement('div');
+      fill.className = 'fill';
+      track.appendChild(fill);
+      text.append(title, artist, track);
+      const canvas = document.createElement('canvas');
+      canvas.setAttribute('aria-hidden', 'true');
+      const btn = document.createElement('button');
+      const ic = icon(PAUSE, '#1e1e2e');
+      btn.appendChild(ic.svg);
+      btn.addEventListener('click', () => {
+        const m = V.media();
+        if (!m) return;
+        if (m.paused) m.play(); else m.pause();
+      });
+      strip.append(art, text, canvas, btn);
+      root.append(style, strip);
+      document.documentElement.appendChild(host);
+      V.player = { host, art, title, artist, fill, canvas, btn, path: ic.p, artUrl: null };
+      return V.player;
+    };
+    const updatePlayer = (P) => {
+      const unit = Math.min(28, Math.max(11, innerHeight * 0.26 / 5.75));
+      P.host.style.fontSize = unit + 'px';
+      const m = navigator.mediaSession && navigator.mediaSession.metadata;
+      const media = V.media();
+      const title = (m && m.title) || (media ? document.title : '') || 'Waiting for music…';
+      if (P.title.textContent !== title) P.title.textContent = title;
+      const artist = (m && [m.artist, m.album].filter(Boolean).join(' · ')) || '';
+      if (P.artist.textContent !== artist) P.artist.textContent = artist;
+      const art = m && m.artwork && m.artwork.length ? m.artwork[m.artwork.length - 1].src : null;
+      if (art !== P.artUrl) {
+        P.artUrl = art;
+        P.art.style.backgroundImage = art ? `url("${String(art).replace(/["\\]/g, '')}")` : '';
+        P.art.classList.toggle('has', !!art);
+      }
+      const pct = media && media.duration > 0 && isFinite(media.duration) ? media.currentTime / media.duration * 100 : 0;
+      P.fill.style.width = pct.toFixed(2) + '%';
+      const playing = !!(media && !media.paused);
+      const d = playing ? PAUSE : PLAY;
+      if (P.path.getAttribute('d') !== d) P.path.setAttribute('d', d);
+      P.btn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    };
+
     const applyOnly = () => {
       let s = document.getElementById('__cpip_viz_only');
       if (!(V.opts.viz && V.opts.vizOnly)) { if (s) s.remove(); return; }
@@ -493,30 +627,13 @@ JS_HELPER = r"""
         'body { visibility: hidden !important; } #__cpip_cursor { visibility: visible !important; }';
     };
 
-    const songTitle = () => {
-      const m = navigator.mediaSession && navigator.mediaSession.metadata;
-      if (!m || !m.title) return '';
-      return m.artist ? m.title + '  ·  ' + m.artist : m.title;
-    };
-    const anyPlaying = () => [...document.querySelectorAll('audio,video')].some((el) => !el.paused && V.hooked.has(el));
+    const anyPlaying = () => [...document.querySelectorAll('audio,video')].some((el) => !el.paused && V.hooked.has(el)) ||
+      !!(V.active && !V.active.paused && V.hooked.has(V.active));
 
-    const draw = () => {
-      V.raf = 0;
-      if (!V.opts.viz) { if (V.canvas) V.canvas.remove(); V.canvas = null; return; }
-      V.raf = requestAnimationFrame(draw);
-      const c = ensureCanvas();
-      const only = !!V.opts.vizOnly;
-      const dpr = window.devicePixelRatio || 1;
-      const cssH = Math.round(innerHeight * Math.min(1, Math.max(0.1, Number(V.opts.vizHeight) || 0.35)));
-      const W = Math.round(innerWidth * dpr), H = Math.round(cssH * dpr);
-      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.height = cssH + 'px'; }
-      const g = c.getContext('2d');
-      g.clearRect(0, 0, W, H);
-
-      const n = Math.max(12, Math.min(72, Math.floor(innerWidth / 16)));
+    // Bar heights 0..1, following the music.
+    const measure = (n) => {
       if (V.levels.length !== n) { V.levels = new Array(n).fill(0); V.peaks = new Array(n).fill(0); }
-      const playing = V.analyser && anyPlaying();
-      if (playing) {
+      if (V.analyser && anyPlaying()) {
         const bins = V.analyser.frequencyBinCount;
         const data = new Uint8Array(bins);
         V.analyser.getByteFrequencyData(data);
@@ -527,11 +644,10 @@ JS_HELPER = r"""
         for (let i = 0; i < n; i++) {
           const f0 = lo * Math.pow(hi / lo, i / n), f1 = lo * Math.pow(hi / lo, (i + 1) / n);
           const b0 = Math.max(1, Math.floor(f0 / hzPerBin)), b1 = Math.max(b0 + 1, Math.ceil(f1 / hzPerBin));
-          let sum = 0;
-          for (let b = b0; b < b1 && b < bins; b++) sum = Math.max(sum, data[b]);
-          const v = sum / 255;
-          raw.push(v);
-          frameMax = Math.max(frameMax, v);
+          let v = 0;
+          for (let b = b0; b < b1 && b < bins; b++) v = Math.max(v, data[b]);
+          raw.push(v / 255);
+          frameMax = Math.max(frameMax, v / 255);
         }
         // Follow the overall loudness, so quiet songs and low volume still move.
         V.loud = Math.max(0.25, frameMax > V.loud ? frameMax : V.loud * 0.995);
@@ -539,46 +655,62 @@ JS_HELPER = r"""
       } else {
         for (let i = 0; i < n; i++) V.levels[i] *= 0.9;
       }
+      for (let i = 0; i < n; i++) V.peaks[i] = Math.max(V.peaks[i] - 0.006, V.levels[i]);
+    };
 
+    const paintBars = (c, cssW, cssH, n, gapFrac, peaks) => {
+      const dpr = window.devicePixelRatio || 1;
+      const W = Math.max(1, Math.round(cssW * dpr)), H = Math.max(1, Math.round(cssH * dpr));
+      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, W, H);
       const grad = g.createLinearGradient(0, 0, W, 0);
       COLORS.forEach((col, i) => grad.addColorStop(i / (COLORS.length - 1), col));
-      const top = only ? 34 * dpr : 6 * dpr;
-      const room = H - top - 4 * dpr;
-      const slot = W / n, bw = Math.max(2 * dpr, slot * 0.62), r = Math.min(bw / 2, 6 * dpr);
+      const top = peaks ? 8 * dpr : 0;
+      const room = H - top;
+      const slot = W / n, bw = Math.max(1.5 * dpr, slot * (1 - gapFrac)), r = Math.min(bw / 2, 4 * dpr);
       g.fillStyle = grad;
       g.globalAlpha = 0.92;
       for (let i = 0; i < n; i++) {
         const h = Math.max(2 * dpr, V.levels[i] * room);
         const x = i * slot + (slot - bw) / 2, y = H - h;
         g.beginPath();
-        if (g.roundRect) g.roundRect(x, y, bw, h, [r, r, 0, 0]); else g.rect(x, y, bw, h);
+        if (g.roundRect) g.roundRect(x, y, bw, h, [r, r, 1, 1]); else g.rect(x, y, bw, h);
         g.fill();
-        V.peaks[i] = Math.max(V.peaks[i] - 0.006, V.levels[i]);
-        g.fillRect(x, H - Math.max(2 * dpr, V.peaks[i] * room) - 5 * dpr, bw, 2 * dpr);
+        if (peaks) g.fillRect(x, H - Math.max(2 * dpr, V.peaks[i] * room) - 5 * dpr, bw, 2 * dpr);
       }
       g.globalAlpha = 1;
+    };
 
+    const draw = () => {
+      V.raf = 0;
+      const on = !!V.opts.viz, only = on && !!V.opts.vizOnly;
+      if (!on || only) { if (V.canvas) V.canvas.remove(); V.canvas = null; }
+      if (!only && V.player) { V.player.host.remove(); V.player = null; }
+      if (!on) return;
+      V.raf = requestAnimationFrame(draw);
       if (only) {
-        const text = songTitle() || (V.sources ? '' : 'Waiting for music…');
-        if (text) {
-          g.font = `600 ${Math.round(16 * dpr)}px system-ui, sans-serif`;
-          g.textBaseline = 'top';
-          g.shadowColor = 'rgba(17,17,27,.9)';
-          g.shadowBlur = 6 * dpr;
-          g.fillStyle = '#cdd6f4';
-          g.fillText(text, 12 * dpr, 8 * dpr, W - 24 * dpr);
-          g.shadowBlur = 0;
-        }
+        const P = ensurePlayer();
+        updatePlayer(P);
+        const r = P.canvas.getBoundingClientRect();
+        const n = Math.max(8, Math.min(48, Math.floor(r.width / 9)));
+        measure(n);
+        paintBars(P.canvas, r.width, r.height, n, 0.3, false);
+      } else {
+        const c = ensureCanvas();
+        const cssH = Math.round(innerHeight * Math.min(1, Math.max(0.1, Number(V.opts.vizHeight) || 0.35)));
+        c.style.height = cssH + 'px';
+        const n = Math.max(12, Math.min(72, Math.floor(innerWidth / 16)));
+        measure(n);
+        paintBars(c, innerWidth, cssH, n, 0.38, true);
       }
     };
 
     V.update = (opts) => {
       V.opts = { viz: !!opts.viz, vizOnly: !!opts.vizOnly, vizHeight: opts.vizHeight };
       applyOnly();
-      if (V.opts.viz) {
-        hookAll();
-        if (!V.raf) V.raf = requestAnimationFrame(draw);
-      }
+      if (V.opts.viz) hookAll();
+      if (!V.raf) V.raf = requestAnimationFrame(draw);
     };
     V.status = () => ({ on: V.opts.viz, only: V.opts.vizOnly, sources: V.sources,
       engine: V.ctx ? V.ctx.state : 'none', last: V.last });
@@ -870,7 +1002,10 @@ JS_HELPER = r"""
     if (yt) {
       try { if (yt.isMuted && yt.isMuted()) yt.unMute(); yt.setVolume(Math.round(level * 100)); } catch (e) {}
     }
-    for (const v of document.querySelectorAll('video')) {
+    const media = [...document.querySelectorAll('video,audio')];
+    const viz = window.__cpip_viz;
+    if (viz && viz.active && !media.includes(viz.active)) media.push(viz.active);
+    for (const v of media) {
       v.muted = false;
       if (Math.abs(v.volume - level) > 0.004) v.volume = level;
     }

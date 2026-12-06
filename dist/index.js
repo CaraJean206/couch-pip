@@ -1141,7 +1141,7 @@ var RemoteModal = ({ closeModal }) => {
 var showRemote = () => (0, import_ui4.showModal)(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(RemoteModal, {}));
 
 // src/updates.ts
-var VERSION = true ? "0.5.0" : "0.0.0";
+var VERSION = true ? "0.6.0" : "0.0.0";
 var VERSION_URL = "https://raw.githubusercontent.com/CaraJean206/couch-pip/main/version.json";
 var isNewer = (a, b) => {
   const pa = a.split(".").map((n) => parseInt(n, 10) || 0);
@@ -1553,13 +1553,13 @@ var Settings = () => {
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           import_ui5.ToggleField,
           {
-            label: "Visualizer only",
-            description: "Hide the website: just the bars and song title over your game. Turn off to use the remote.",
+            label: "Music player",
+            description: "Hide the website and show a slim see-through player with the bars along the bottom. Turn off to use the remote.",
             checked: s.vizOnly,
             onChange: (v) => setState({ vizOnly: v })
           }
         ) }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        !s.vizOnly && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           import_ui5.SliderField,
           {
             label: "Visualizer height",

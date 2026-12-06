@@ -37,8 +37,9 @@ see [Credits](#credits).
 - **Dark mode and transparency.** Sites with a dark theme use it, or force
   dark on every site. A transparency slider lets your game show through.
 - **Music visualizer.** Catppuccin-colored bars that move with the music, for
-  Jellyfin, YouTube and other sites. **Visualizer only** hides the website so
-  just the bars and song title float over your game.
+  Jellyfin, YouTube and other sites. **Music player** hides the website and
+  shows a slim see-through player (art, song, progress, bars, play/pause)
+  along the bottom of the picture.
 - **Updates itself.** Checks this repository for new versions and installs
   them with one press through Decky's normal install prompt.
 

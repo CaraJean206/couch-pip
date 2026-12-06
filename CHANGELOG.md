@@ -3,6 +3,15 @@
 All versions of Couch PiP, newest first. Every version was tested on a Steam
 Machine before the next one was made.
 
+## 0.6.0: Music player
+
+- **Music player** (replaces "Visualizer only"): hides the website and shows a
+  slim see-through Catppuccin player along the bottom of the picture: album
+  art, song, artist and album, a progress line, the moving bars and a
+  play/pause button. It grows and shrinks with the picture.
+- The Quick Access Menu's play/pause, skip and volume buttons now also work
+  for music (Jellyfin plays songs in an audio element, not a video).
+
 ## 0.5.0: Music visualizer
 
 - New **Music visualizer** section: spectrum bars in Catppuccin colors move
@@ -10,6 +19,7 @@ Machine before the next one was made.
   YouTube. A **Visualizer height** slider sets how tall they are.
 - **Visualizer only** hides the website and its background, so just the bars
   and the song title float over your game. Turn it off to use the remote.
+  (Became the Music player in 0.6.0.)
 - Only sound from the site itself is used (Jellyfin's own web player, YouTube);
   media streamed from another address is left alone, so it never goes quiet.
 - Not available in Safe mode, which doesn't change pages.

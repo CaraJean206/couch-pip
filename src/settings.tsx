@@ -416,12 +416,13 @@ export const Settings = () => {
                     <>
                         <PanelSectionRow>
                             <ToggleField
-                                label="Visualizer only"
-                                description="Hide the website: just the bars and song title over your game. Turn off to use the remote."
+                                label="Music player"
+                                description="Hide the website and show a slim see-through player with the bars along the bottom. Turn off to use the remote."
                                 checked={s.vizOnly}
                                 onChange={(v: boolean) => setState({ vizOnly: v })}
                             />
                         </PanelSectionRow>
+                        {!s.vizOnly && (
                         <PanelSectionRow>
                             <SliderField
                                 label="Visualizer height"
@@ -436,6 +437,7 @@ export const Settings = () => {
                                 onChange={(v: number) => setState({ vizHeight: v / 100 })}
                             />
                         </PanelSectionRow>
+                        )}
                     </>
                 )}
             </PanelSection>
