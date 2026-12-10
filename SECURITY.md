@@ -34,7 +34,9 @@ how to check it yourself.
   address.
 - **Your Jellyfin server**, only if you set it up: the backend signs in and
   reads your library, and the picture plays from the server. It talks only to
-  the address you entered.
+  the address you entered. **Watch together** keeps one live connection to
+  your server open while you're in a group, the same one Jellyfin's own apps
+  use.
 - Nothing else. There is no analytics or tracking.
 
 ## Updates

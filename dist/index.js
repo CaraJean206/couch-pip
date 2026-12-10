@@ -174,6 +174,9 @@ function FaVolumeUp(props) {
 function FaVolumeDown(props) {
   return GenIcon({ "tag": "svg", "attr": { "viewBox": "0 0 384 512" }, "child": [{ "tag": "path", "attr": { "d": "M215.03 72.04L126.06 161H24c-13.26 0-24 10.74-24 24v144c0 13.25 10.74 24 24 24h102.06l88.97 88.95c15.03 15.03 40.97 4.47 40.97-16.97V89.02c0-21.47-25.96-31.98-40.97-16.98zm123.2 108.08c-11.58-6.33-26.19-2.16-32.61 9.45-6.39 11.61-2.16 26.2 9.45 32.61C327.98 229.28 336 242.62 336 257c0 14.38-8.02 27.72-20.92 34.81-11.61 6.41-15.84 21-9.45 32.61 6.43 11.66 21.05 15.8 32.61 9.45 28.23-15.55 45.77-45 45.77-76.88s-17.54-61.32-45.78-76.87z" }, "child": [] }] })(props);
 }
+function FaUserFriends(props) {
+  return GenIcon({ "tag": "svg", "attr": { "viewBox": "0 0 640 512" }, "child": [{ "tag": "path", "attr": { "d": "M192 256c61.9 0 112-50.1 112-112S253.9 32 192 32 80 82.1 80 144s50.1 112 112 112zm76.8 32h-8.3c-20.8 10-43.9 16-68.5 16s-47.6-6-68.5-16h-8.3C51.6 288 0 339.6 0 403.2V432c0 26.5 21.5 48 48 48h288c26.5 0 48-21.5 48-48v-28.8c0-63.6-51.6-115.2-115.2-115.2zM480 256c53 0 96-43 96-96s-43-96-96-96-96 43-96 96 43 96 96 96zm48 32h-3.8c-13.9 4.8-28.6 8-44.2 8s-30.3-3.2-44.2-8H432c-20.4 0-39.2 5.9-55.7 15.4 24.4 26.3 39.7 61.2 39.7 99.8v38.4c0 2.2-.5 4.3-.6 6.4H592c26.5 0 48-21.5 48-48 0-61.9-50.1-112-112-112z" }, "child": [] }] })(props);
+}
 function FaTv(props) {
   return GenIcon({ "tag": "svg", "attr": { "viewBox": "0 0 640 512" }, "child": [{ "tag": "path", "attr": { "d": "M592 0H48A48 48 0 0 0 0 48v320a48 48 0 0 0 48 48h240v32H112a16 16 0 0 0-16 16v32a16 16 0 0 0 16 16h416a16 16 0 0 0 16-16v-32a16 16 0 0 0-16-16H352v-32h240a48 48 0 0 0 48-48V48a48 48 0 0 0-48-48zm-16 352H64V64h512z" }, "child": [] }] })(props);
 }
@@ -422,6 +425,8 @@ var jfBrowse = callable("jf_browse");
 var jfPrepare = callable("jf_prepare");
 var jfStart = callable("jf_start");
 var jfControl = callable("jf_control");
+var jfTogetherUrl = callable("jf_together_url");
+var jfTogether = callable("jf_together");
 
 // src/pip.tsx
 var import_jsx_runtime = __toESM(require_jsx_runtime(), 1);
@@ -1009,6 +1014,127 @@ var BrowserModal = ({ closeModal, section }) => {
   ] });
 };
 var showJellyfinBrowser = (section) => (0, import_ui4.showModal)(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(BrowserModal, { section }));
+var isJfPage = (url) => /#couchpip-(music|video)$/.test(url);
+var openTogetherPage = async () => {
+  const cur = getState().url;
+  if (isJfPage(cur) && getState().viewMode !== 3 /* Closed */) return cur;
+  const r = await jfTogetherUrl();
+  if (!r.ok || !r.url) {
+    notify(r.error ?? "Set up Jellyfin first");
+    return null;
+  }
+  setState((s) => ({ url: r.url, viewMode: s.viewMode === 3 /* Closed */ ? 2 /* Picture */ : s.viewMode }));
+  return r.url;
+};
+var TogetherModal = ({ closeModal }) => {
+  useHidePip();
+  const [groups, setGroups] = (0, import_react6.useState)([]);
+  const [info, setInfo] = (0, import_react6.useState)(null);
+  const [name, setName] = (0, import_react6.useState)("Movie night");
+  const [msg, setMsg] = (0, import_react6.useState)("Connecting\u2026");
+  const refresh = async () => {
+    const i = await jfTogether("info", "", "");
+    if (i.ok) setInfo(i.result);
+    const r = await jfTogether("list", "", "");
+    if (r.ok) {
+      setGroups(r.result ?? []);
+      setMsg("");
+    } else setMsg(r.error ?? "Couldn't reach the server");
+  };
+  (0, import_react6.useEffect)(() => {
+    let timer = null;
+    (async () => {
+      const u = await openTogetherPage();
+      if (!u) {
+        setMsg("Set up Jellyfin first.");
+        return;
+      }
+      const r = await jfTogether("info", "", u);
+      if (!r.ok) {
+        setMsg(r.error ?? "Couldn't open the player");
+        return;
+      }
+      await refresh();
+      timer = setInterval(refresh, 3e3);
+    })();
+    return () => clearInterval(timer);
+  }, []);
+  const act = async (action, arg = "") => {
+    setMsg(action === "leave" ? "Leaving\u2026" : "Joining\u2026");
+    const r = await jfTogether(action, arg, "");
+    if (!r.ok) {
+      setMsg(r.error ?? "That didn't work");
+      return;
+    }
+    setTimeout(() => refresh(), 600);
+  };
+  const row = { width: "100%", marginBottom: 6, textAlign: "left", padding: "8px 12px" };
+  const inGroup = info?.group;
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.ModalRoot, { closeModal, onCancel: closeModal, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 22, fontWeight: 600, marginBottom: 6 }, children: "Watch together" }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 13, opacity: 0.75, marginBottom: 12 }, children: "Everyone in a group sees the same thing at the same moment, and anyone can pause, skip or pick what's next. Friends join from their own Jellyfin app or website with SyncPlay." }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.Focusable, { style: { display: "flex", flexDirection: "column", maxHeight: "56vh", overflowY: "auto" }, children: [
+      inGroup && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 15, marginBottom: 8 }, children: [
+          "In ",
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("b", { children: inGroup.name }),
+          " with ",
+          info.people.join(", ") || "just you",
+          info.state ? ` \xB7 ${info.state.toLowerCase()}` : ""
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          import_ui4.DialogButton,
+          {
+            style: row,
+            onClick: () => {
+              closeModal?.();
+              showJellyfinBrowser("movies");
+            },
+            children: "Pick a movie for everyone\u2026"
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          import_ui4.DialogButton,
+          {
+            style: row,
+            onClick: () => {
+              closeModal?.();
+              showJellyfinBrowser("shows");
+            },
+            children: "Pick a show for everyone\u2026"
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: row, onClick: () => act("leave"), children: "Leave the group" })
+      ] }),
+      !inGroup && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+        groups.map((g) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.DialogButton, { style: row, onClick: () => act("join", g.id), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 15, fontWeight: 600 }, children: [
+            "Join ",
+            g.name
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 12, opacity: 0.7 }, children: [
+            g.people.join(", ") || "Nobody yet",
+            " \xB7 ",
+            g.state.toLowerCase()
+          ] })
+        ] }, g.id)),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", gap: 8, alignItems: "flex-end", marginTop: 6 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { flexGrow: 1 }, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            import_ui4.TextField,
+            {
+              label: "New group name",
+              value: name,
+              onChange: (e) => setName(e.target.value)
+            }
+          ) }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: { width: 150, minWidth: 0 }, onClick: () => act("create", name.trim() || "Movie night"), children: "Start group" })
+        ] })
+      ] })
+    ] }),
+    (msg || info?.note) && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { opacity: 0.7, fontSize: 14, marginTop: 8 }, children: msg || info?.note })
+  ] });
+};
+var showTogether = () => (0, import_ui4.showModal)(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(TogetherModal, {}));
 var nowListeners = /* @__PURE__ */ new Set();
 var NowPlaying = () => {
   const [now, setNow] = (0, import_react6.useState)(null);
@@ -1031,7 +1157,8 @@ var NowPlaying = () => {
       nowListeners.delete(tick);
     };
   }, []);
-  if (!now || !now.kind && !now.error) return null;
+  const together = now?.together?.group ? now.together : null;
+  if (!now || !now.kind && !now.error && !together) return null;
   const act = async (a) => {
     await jfControl(a);
     const r = await jfControl("status");
@@ -1039,6 +1166,14 @@ var NowPlaying = () => {
   };
   const btn = { minWidth: 0, flex: 1, padding: "6px 0", display: "flex", justifyContent: "center" };
   return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+    together && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 12, padding: "0 4px", color: "#cba6f7" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaUserFriends, { style: { marginRight: 6 } }),
+      "Together in ",
+      together.group.name,
+      ": ",
+      together.people.join(", "),
+      together.note ? ` \xB7 ${together.note}` : ""
+    ] }) }),
     now.kind && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 13, lineHeight: 1.35, padding: "0 4px" }, children: [
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: now.title }),
       /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { opacity: 0.7 }, children: [
@@ -1069,6 +1204,10 @@ var JellyfinSection = () => {
     /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.ButtonItem, { layout: "below", onClick: () => showJellyfinBrowser("music"), children: "Music\u2026" }) }),
     /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.ButtonItem, { layout: "below", onClick: () => showJellyfinBrowser("movies"), children: "Movies\u2026" }) }),
     /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.ButtonItem, { layout: "below", onClick: () => showJellyfinBrowser("shows"), children: "TV shows\u2026" }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.ButtonItem, { layout: "below", description: "Watch in sync with a friend (Jellyfin SyncPlay)", onClick: showTogether, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaUserFriends, { style: { marginRight: 8 } }),
+      "Watch together\u2026"
+    ] }) }),
     /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
       import_ui4.ButtonItem,
       {
@@ -1485,7 +1624,7 @@ var RemoteModal = ({ closeModal }) => {
 var showRemote = () => (0, import_ui5.showModal)(/* @__PURE__ */ (0, import_jsx_runtime4.jsx)(RemoteModal, {}));
 
 // src/updates.ts
-var VERSION = true ? "0.7.0" : "0.0.0";
+var VERSION = true ? "0.8.0" : "0.0.0";
 var VERSION_URL = "https://raw.githubusercontent.com/CaraJean206/couch-pip/main/version.json";
 var isNewer = (a, b) => {
   const pa = a.split(".").map((n) => parseInt(n, 10) || 0);

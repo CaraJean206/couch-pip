@@ -3,6 +3,20 @@
 All versions of Couch PiP, newest first. Every version was tested on a Steam
 Machine before the next one was made.
 
+## 0.8.0: Watch together
+
+- **Watch together…** in the Jellyfin section uses Jellyfin's SyncPlay: start
+  a group (or join one), and everyone in it watches the same movie, episode or
+  song at the same moment.
+- Anyone in the group can pause, play, skip ahead or back, or pick something
+  new, and it happens for everyone. The Quick Access Menu's playback buttons
+  and **Pick a movie / show for everyone…** both go through the group.
+- Friends join from their own Jellyfin app or website (SyncPlay, the
+  two-people icon) with their own Jellyfin account. Players stay in step: small
+  drifts are evened out by speeding up or slowing down a touch, big ones by
+  jumping.
+- The panel shows who's in the group and when someone joins or leaves.
+
 ## 0.7.0: Jellyfin built in
 
 - New **Jellyfin** section in the panel. **Set up Jellyfin…** asks for your

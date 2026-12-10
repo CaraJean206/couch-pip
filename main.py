@@ -332,6 +332,9 @@ JS_TARGET_POINT = r"""
 JS_MEDIA = r"""
 (() => {
   const action = %s, amount = %s;
+  const J = window.__cpip_jf;
+  if (J && J.sync && J.sync.group && action === 'toggle') return J.sync.toggle();
+  if (J && J.sync && J.sync.group && action === 'seek') return J.sync.seek(amount);
   const vids = [...document.querySelectorAll('video')]
     .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight);
   let v = vids.find(v => v.readyState > 0) || vids[0];
@@ -1106,7 +1109,7 @@ JS_JF = r"""
     if (kind === 'audio') m.style.cssText = 'display:none';
     else m.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000;' +
       'z-index:2147483640;visibility:visible !important;display:none';
-    m.addEventListener('ended', () => { report('Stopped'); J.next(true); });
+    m.addEventListener('ended', () => { report('Stopped'); if (J.sync.group) J.sync.ended(); else J.next(true); });
     m.addEventListener('error', () => fail('This file could not be played'));
     m.addEventListener('playing', () => { J.errors = 0; J.error = ''; });
     document.documentElement.appendChild(m);
@@ -1159,12 +1162,13 @@ JS_JF = r"""
     } catch (e) {}
   };
 
-  const start = async (i, resume) => {
+  const start = async (i, resume, opts = {}) => {
     if (i < 0 || i >= J.queue.length) return 'Nothing to play';
     if (J.cur) report('Stopped');
     stopMedia();
     J.index = i;
     const t = J.cur = Object.assign({}, J.queue[i]);
+    const startAt = opts.at != null ? opts.at : (resume && t.resume ? t.resume : 0);
     J.error = '';
     look(t.kind);
     setMeta(t);
@@ -1176,6 +1180,7 @@ JS_JF = r"""
       m.src = `${location.origin}/Audio/${t.id}/universal?UserId=${c.userId}&DeviceId=${encodeURIComponent(c.deviceId)}` +
         `&MaxStreamingBitrate=140000000&Container=opus,webm|opus,mp3,aac,m4a|aac,m4b|aac,flac,webma,webm|webma,wav,ogg` +
         `&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3&PlaySessionId=${t.session}&api_key=${c.token}`;
+      if (startAt) m.addEventListener('loadedmetadata', () => { m.currentTime = startAt; }, { once: true });
     } else {
       let info;
       try {
@@ -1205,7 +1210,7 @@ JS_JF = r"""
         fail("Steam's browser can't play this stream"); return J.error;
       }
       if (/\.m3u8/i.test(url) && window.Hls && window.Hls.isSupported()) {
-        J.hls = new window.Hls({ startPosition: resume && t.resume ? t.resume : -1,
+        J.hls = new window.Hls({ startPosition: startAt || -1,
           // Segment addresses may not carry the sign-in key, so send it as a header too.
           xhrSetup: (xhr, u) => { if (u.indexOf(location.origin) === 0) xhr.setRequestHeader('Authorization', auth()); } });
         J.hls.on(window.Hls.Events.ERROR, (ev, d) => { if (d && d.fatal) fail('Streaming stopped'); });
@@ -1215,43 +1220,246 @@ JS_JF = r"""
         await parsed;
       } else {
         m.src = url;
-        if (resume && t.resume) m.addEventListener('loadedmetadata', () => { m.currentTime = t.resume; }, { once: true });
+        if (startAt) m.addEventListener('loadedmetadata', () => { m.currentTime = startAt; }, { once: true });
       }
     }
-    try { await m.play(); } catch (e) { if (e && e.name !== 'AbortError') J.error = 'Press play to start (' + e.name + ')'; }
+    if (opts.autoplay !== false) {
+      try { await m.play(); } catch (e) { if (e && e.name !== 'AbortError') J.error = 'Press play to start (' + e.name + ')'; }
+    }
     report('Start');
     return t.title;
   };
 
   J.load = (cfg, queue, index, resume) => {
     J.cfg = cfg;
+    if (J.sync.group) return J.sync.setQueue((queue || []).slice(index || 0), resume);
     J.queue = queue || [];
     J.errors = 0;
     return start(index || 0, resume);
   };
   J.next = (auto) => {
+    if (J.sync.group && !auto) return J.sync.skip(1);
     if (J.index < J.queue.length - 1) return start(J.index + 1, false);
     if (auto) { J.cur = null; J.index = -1; }
     return 'End of the list';
   };
   J.prev = () => {
+    if (J.sync.group) return J.sync.skip(-1);
     const m = media();
     if (m && m.currentTime > 5) { m.currentTime = 0; return 'Restarted'; }
     return start(Math.max(0, J.index - 1), false);
   };
   J.toggle = () => {
+    if (J.sync.group) return J.sync.toggle();
     const m = media();
     if (!m) return 'Nothing playing';
     if (m.paused) { m.play(); return 'Playing'; }
     m.pause(); report('Progress'); return 'Paused';
   };
-  J.stop = () => { report('Stopped'); stopMedia(); J.cur = null; J.index = -1; return 'Stopped'; };
+  J.stop = () => {
+    if (J.sync.group) J.sync.leave().catch(() => {}); report('Stopped'); stopMedia(); J.cur = null; J.index = -1; return 'Stopped'; };
   J.status = () => {
     const t = J.cur, m = media();
     return t ? { kind: t.kind, title: t.title, sub: t.artist || t.sub || '', playing: !!(m && !m.paused),
       pos: m ? m.currentTime : 0, dur: m && isFinite(m.duration) ? m.duration : (t.runtime || 0),
-      index: J.index, count: J.queue.length, error: J.error } : { kind: null, error: J.error };
+      index: J.index, count: J.queue.length, error: J.error, together: J.sync.info() } : { kind: null, error: J.error, together: J.sync.info() };
   };
+  // ---- Watch together (Jellyfin SyncPlay) --------------------------------
+  // Everyone in a group plays the same thing at the same moment. Anyone can
+  // pause, seek, skip or pick something new: the request goes to the server,
+  // which tells every member what to do and when (in server time).
+  const S = J.sync = { group: null, state: '', people: [], ws: null, offset: 0, samples: [], rtt: 0,
+    playlist: [], itemId: '', playlistItemId: '', ref: null, timers: [], note: '', wsTimer: 0, kaTimer: 0, pingTimer: 0 };
+  const sp = (path, body) => api('/SyncPlay/' + path, { method: 'POST', body: JSON.stringify(body || {}) })
+    .then((r) => { if (!r.ok && r.status !== 204) throw new Error('Jellyfin answered ' + r.status); return r; });
+  const serverNow = () => Date.now() + S.offset;
+  const iso = (ms) => new Date(ms).toISOString();
+
+  // Clock: compare with the server's, keep the fastest of recent samples.
+  const timeSample = async () => {
+    const t0 = Date.now();
+    const r = await api('/GetUtcTime');
+    const t3 = Date.now();
+    const d = await r.json();
+    const t1 = Date.parse(d.RequestReceptionTime), t2 = Date.parse(d.ResponseTransmissionTime);
+    const s = { offset: ((t1 - t0) + (t2 - t3)) / 2, delay: (t3 - t0) - (t2 - t1) };
+    S.samples = [...S.samples.slice(-7), s];
+    const best = S.samples.reduce((a, b) => (b.delay < a.delay ? b : a));
+    S.offset = best.offset;
+    S.rtt = Math.max(1, Math.round(best.delay));
+  };
+  const syncClock = async (n) => { for (let i = 0; i < n; i++) { try { await timeSample(); } catch (e) {} } };
+
+  const clearTimers = () => { S.timers.forEach(clearTimeout); S.timers = []; };
+  const at = (whenIso, fn) => {
+    const wait = Date.parse(whenIso) - serverNow();
+    if (wait <= 5) fn(); else S.timers.push(setTimeout(fn, wait));
+  };
+
+  const readyBody = () => {
+    const m = media();
+    return { When: iso(serverNow()), PositionTicks: ticks(m ? m.currentTime : 0), IsPlaying: !!(m && !m.paused),
+      PlaylistItemId: S.playlistItemId };
+  };
+  // Tell the group once this player has enough to play.
+  const whenReady = () => {
+    const m = media();
+    if (!m || !S.group) return;
+    const send = () => { if (S.group) sp('Ready', readyBody()).catch(() => {}); };
+    if (m.readyState >= 3) send(); else m.addEventListener('canplay', send, { once: true });
+  };
+
+  const trackFor = async (itemId) => {
+    const known = J.queue.find((q) => q.id === itemId);
+    if (known) return known;
+    const r = await api(`/Items/${itemId}?userId=${J.cfg.userId}`);
+    const it = await r.json();
+    const audio = it.MediaType === 'Audio' || it.Type === 'Audio';
+    const code = it.Type === 'Episode' && it.ParentIndexNumber != null ? `S${it.ParentIndexNumber}E${it.IndexNumber}` : '';
+    return { id: it.Id, kind: audio ? 'audio' : 'video', title: it.Name || '?',
+      sub: it.Type === 'Episode' ? [it.SeriesName, code].filter(Boolean).join(' · ') : String(it.ProductionYear || ''),
+      artist: audio ? (it.Artists || []).join(', ') : '', album: it.Album || '', runtime: (it.RunTimeTicks || 0) / 1e7,
+      resume: 0, artId: audio ? (it.AlbumId || it.Id) : ((it.ImageTags || {}).Primary ? it.Id : it.SeriesId) };
+  };
+
+  const onQueue = async (q) => {
+    S.playlist = q.Playlist || [];
+    const cur = S.playlist[q.PlayingItemIndex];
+    if (!cur) { S.itemId = ''; S.playlistItemId = ''; clearTimers(); stopMedia(); J.cur = null; return; }
+    const same = cur.PlaylistItemId === S.playlistItemId && J.cur;
+    S.itemId = cur.ItemId;
+    S.playlistItemId = cur.PlaylistItemId;
+    if (same) return;  // queue edits that don't change what's playing
+    clearTimers();
+    try {
+      const t = await trackFor(cur.ItemId);
+      J.queue = [t];
+      await start(0, false, { at: (q.StartPositionTicks || 0) / 1e7, autoplay: false });
+      J.index = 0;
+    } catch (e) { J.error = 'Couldn\'t load what the group is playing'; }
+    whenReady();
+  };
+
+  const onCommand = (c) => {
+    if (c.PlaylistItemId && S.playlistItemId && c.PlaylistItemId !== S.playlistItemId) return;
+    const m = media();
+    clearTimers();
+    const pos = (c.PositionTicks || 0) / 1e7;
+    if (c.Command === 'Unpause') {
+      S.ref = { pos, when: Date.parse(c.When) };
+      at(c.When, () => {
+        const mm = media();
+        if (!mm) return;
+        const late = Math.max(0, (serverNow() - Date.parse(c.When)) / 1000);
+        if (Math.abs(mm.currentTime - (pos + late)) > 0.3) mm.currentTime = pos + late;
+        mm.play().catch(() => {});
+      });
+    } else if (c.Command === 'Pause') {
+      S.ref = null;
+      at(c.When, () => { const mm = media(); if (mm) { mm.pause(); if (c.PositionTicks != null) mm.currentTime = pos; } });
+    } else if (c.Command === 'Seek') {
+      S.ref = null;
+      if (m) { m.pause(); m.currentTime = pos; }
+      whenReady();
+    } else if (c.Command === 'Stop') {
+      S.ref = null;
+      if (m) m.pause();
+    }
+  };
+
+  // Stay in step while playing: nudge the speed for small gaps, jump for big ones.
+  setInterval(() => {
+    const m = media();
+    if (!S.group || !S.ref || !m || m.paused) { if (m && m.playbackRate !== 1) m.playbackRate = 1; return; }
+    const want = S.ref.pos + (serverNow() - S.ref.when) / 1000;
+    const diff = m.currentTime - want;
+    if (Math.abs(diff) > 1.5) { m.currentTime = want; m.playbackRate = 1; }
+    else if (Math.abs(diff) > 0.12) m.playbackRate = diff > 0 ? 0.95 : 1.05;
+    else m.playbackRate = 1;
+  }, 1000);
+
+  const onUpdate = (u) => {
+    const d = u.Data;
+    switch (u.Type) {
+      case 'GroupJoined':
+        S.group = { id: d.GroupId, name: d.GroupName };
+        S.state = d.State || '';
+        S.people = d.Participants || [];
+        S.note = 'Joined ' + d.GroupName;
+        clearInterval(S.pingTimer);
+        S.pingTimer = setInterval(async () => { await syncClock(1); sp('Ping', { Ping: S.rtt }).catch(() => {}); }, 30000);
+        sp('Ping', { Ping: S.rtt }).catch(() => {});
+        break;
+      case 'UserJoined': S.people = [...new Set([...S.people, d])]; S.note = d + ' joined'; break;
+      case 'UserLeft': S.people = S.people.filter((p) => p !== d); S.note = d + ' left'; break;
+      case 'GroupLeft': case 'NotInGroup': case 'GroupDoesNotExist':
+        S.group = null; S.state = ''; S.people = []; S.ref = null; clearTimers(); clearInterval(S.pingTimer);
+        S.note = u.Type === 'GroupDoesNotExist' ? 'That group has ended' : 'Left the group';
+        break;
+      case 'LibraryAccessDenied': S.note = "Someone in the group can't see this in their library"; break;
+      case 'StateUpdate': S.state = d.State; break;
+      case 'PlayQueue': onQueue(d); break;
+    }
+  };
+
+  const connect = () => {
+    if (S.ws && S.ws.readyState <= 1) return;
+    const url = location.origin.replace(/^http/, 'ws') + `/socket?api_key=${J.cfg.token}&deviceId=${encodeURIComponent(J.cfg.deviceId)}`;
+    const ws = S.ws = new WebSocket(url);
+    ws.onmessage = (e) => {
+      let msg;
+      try { msg = JSON.parse(e.data); } catch (err) { return; }
+      if (msg.MessageType === 'ForceKeepAlive') {
+        clearInterval(S.kaTimer);
+        const every = Math.max(5, (Number(msg.Data) || 60) / 2) * 1000;
+        S.kaTimer = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ MessageType: 'KeepAlive' })); }, every);
+      } else if (msg.MessageType === 'SyncPlayGroupUpdate') onUpdate(msg.Data || {});
+      else if (msg.MessageType === 'SyncPlayCommand') onCommand(msg.Data || {});
+    };
+    ws.onclose = () => { clearInterval(S.kaTimer); clearTimeout(S.wsTimer); S.wsTimer = setTimeout(() => { if (S.group) connect(); }, 3000); };
+  };
+
+  const ensure = async () => {
+    if (!J.cfg) throw new Error('Not set up');
+    connect();
+    for (let i = 0; i < 50 && S.ws.readyState !== 1; i++) await new Promise((r) => setTimeout(r, 100));
+    if (S.ws.readyState !== 1) throw new Error("Couldn't open a live connection to the server");
+    await post('/Sessions/Capabilities/Full', { PlayableMediaTypes: ['Audio', 'Video'], SupportedCommands: [], SupportsMediaControl: false });
+    if (!S.samples.length) await syncClock(5);
+  };
+
+  S.setup = (cfg) => { J.cfg = cfg; look((J.cur && J.cur.kind) || 'video'); return 'ready'; };
+  S.list = async () => {
+    await ensure();
+    const r = await api('/SyncPlay/List');
+    const groups = await r.json();
+    return (groups || []).map((g) => ({ id: g.GroupId, name: g.GroupName, state: g.State, people: g.Participants || [] }));
+  };
+  S.create = async (name) => { await ensure(); await sp('New', { GroupName: name || 'Couch PiP' }); return 'Started'; };
+  S.join = async (id) => { await ensure(); await sp('Join', { GroupId: id }); return 'Joining'; };
+  S.leave = async () => { if (S.group) await sp('Leave'); S.group = null; S.ref = null; clearTimers(); return 'Left'; };
+  S.info = () => ({ group: S.group, state: S.state, people: S.people, note: S.note });
+  S.setQueue = async (queue, resume) => {
+    J.queue = queue;
+    const first = queue[0];
+    await sp('SetNewQueue', { PlayingQueue: queue.map((q) => q.id), PlayingItemPosition: 0,
+      StartPositionTicks: resume && first && first.resume ? ticks(first.resume) : 0 });
+    return first ? first.title : '';
+  };
+  S.toggle = () => {
+    const playing = S.state === 'Playing' || (media() && !media().paused);
+    sp(playing ? 'Pause' : 'Unpause').catch(() => {});
+    return playing ? 'Pausing for everyone' : 'Playing for everyone';
+  };
+  S.seek = (delta) => {
+    const m = media();
+    if (!m) return 'Nothing playing';
+    sp('Seek', { PositionTicks: ticks(Math.max(0, m.currentTime + delta)) }).catch(() => {});
+    return (delta > 0 ? '+' : '') + delta + 's for everyone';
+  };
+  S.skip = (dir) => { sp(dir > 0 ? 'NextItem' : 'PreviousItem', { PlaylistItemId: S.playlistItemId }).catch(() => {}); return dir > 0 ? 'Next' : 'Previous'; };
+  S.ended = () => { if (S.playlistItemId) sp('NextItem', { PlaylistItemId: S.playlistItemId }).catch(() => {}); };
+
   J.timer = setInterval(() => { const m = media(); if (m && !m.paused) report('Progress'); }, 10000);
   window.addEventListener('pagehide', () => report('Stopped'));
   return 'ready';
@@ -1787,14 +1995,11 @@ class Plugin:
 
         return await self._jf_safe(run())
 
-    async def jf_start(self, url: str):
-        """Connect to the picture once it shows the server's page, then play."""
-        pending = getattr(self, "jf_pending", None)
-        if not pending:
-            return {"ok": False, "error": "Nothing to play"}
+    async def _jf_page(self, url: str):
+        """Connect to the picture once it shows the server's page and put the
+        player in it. Returns an error message, or None."""
         jf = self._jf()
-        origin = jf.cfg["server"].split("/", 3)
-        origin = "/".join(origin[:3])
+        origin = "/".join(jf.cfg["server"].split("/", 3)[:3])
         for _ in range(40):
             a = await self.attach(url)
             if a.get("ok"):
@@ -1808,15 +2013,28 @@ class Plugin:
                     break
             await asyncio.sleep(0.5)
         else:
-            return {"ok": False, "error": "The picture didn't open the Jellyfin server. Is the address right?"}
+            return "The picture didn't open the Jellyfin server. Is the address right?"
         try:
             await self._eval(JS_JF.replace("__VERSION__", json.dumps(PLUGIN_VERSION)))
-            if any(t["kind"] == "video" for t in pending["queue"]):
-                has_hls = await self._eval("!!window.Hls")
-                if not has_hls:
-                    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "hls.light.min.js")
-                    with open(path, encoding="utf-8") as f:
-                        await self._send("Runtime.evaluate", {"expression": f.read(), "returnByValue": True}, timeout=20)
+            if not await self._eval("!!window.Hls"):
+                path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "hls.light.min.js")
+                with open(path, encoding="utf-8") as f:
+                    await self._send("Runtime.evaluate", {"expression": f.read(), "returnByValue": True}, timeout=20)
+            await self._eval(f"window.__cpip_jf.sync.setup({json.dumps(jf.player_cfg())})")
+        except Exception as e:
+            return f"Couldn't start the player: {e}"
+        return None
+
+    async def jf_start(self, url: str):
+        """Play what jf_prepare picked, in the picture."""
+        pending = getattr(self, "jf_pending", None)
+        if not pending:
+            return {"ok": False, "error": "Nothing to play"}
+        err = await self._jf_page(url)
+        if err:
+            return {"ok": False, "error": err}
+        jf = self._jf()
+        try:
             res = await self._send("Runtime.evaluate", {
                 "expression": f"window.__cpip_jf.load({json.dumps(jf.player_cfg())}, {json.dumps(pending['queue'])}, 0, "
                               f"{'true' if pending['resume'] else 'false'})",
@@ -1824,8 +2042,38 @@ class Plugin:
         except Exception as e:
             return {"ok": False, "error": f"Couldn't start playing: {e}"}
         self.jf_pending = None
-        val = res.get("result", {}).get("value") if isinstance(res, dict) else None
-        return {"ok": True, "result": val}
+        if "exceptionDetails" in res:
+            return {"ok": False, "error": res["exceptionDetails"].get("exception", {}).get("description", "Couldn't start playing")}
+        return {"ok": True, "result": res.get("result", {}).get("value")}
+
+    def jf_together_url(self):
+        jf = self._jf()
+        if not jf.ready:
+            return {"ok": False, "error": "Set up Jellyfin first"}
+        return {"ok": True, "url": jf.page_url("video")}
+
+    async def jf_together(self, action: str, arg: str = "", url: str = ""):
+        """Watch together (SyncPlay): list, create, join, leave, info. The
+        player in the picture holds the group membership, so open it first."""
+        if action not in ("list", "create", "join", "leave", "info"):
+            return {"ok": False, "error": "Unknown action"}
+        if not self._jf().ready:
+            return {"ok": False, "error": "Set up Jellyfin first"}
+        if url:
+            err = await self._jf_page(url)
+            if err:
+                return {"ok": False, "error": err}
+        expr = f"window.__cpip_jf ? Promise.resolve(window.__cpip_jf.sync.{action}({json.dumps(arg)})) : null"
+        try:
+            res = await self._send("Runtime.evaluate", {"expression": expr, "returnByValue": True,
+                                                        "userGesture": True, "awaitPromise": True}, timeout=25)
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        if "exceptionDetails" in res:
+            d = res["exceptionDetails"]
+            msg = (d.get("exception") or {}).get("description") or d.get("text") or "Something went wrong"
+            return {"ok": False, "error": msg.split("\n")[0].replace("Error: ", "")}
+        return {"ok": True, "result": res.get("result", {}).get("value")}
 
     async def jf_control(self, action: str):
         if action not in ("toggle", "next", "prev", "stop", "status"):

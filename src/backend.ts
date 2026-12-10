@@ -65,7 +65,7 @@ export interface JfItem {
     id: string; name: string; type: string; sub: string; runtime: number; resume: number; played: boolean;
     seriesId?: string; seasonId?: string; albumId?: string; artist: string; album: string;
 }
-export interface JfNow { kind: "audio" | "video" | null; title?: string; sub?: string; playing?: boolean; pos?: number; dur?: number; index?: number; count?: number; error?: string }
+export interface JfNow { kind: "audio" | "video" | null; title?: string; sub?: string; playing?: boolean; pos?: number; dur?: number; index?: number; count?: number; error?: string; together?: JfTogether }
 
 export const jfStatus = callable<[], JfStatus>("jf_status");
 export const jfLogin = callable<[server: string, username: string, password: string], JfStatus>("jf_login");
@@ -74,3 +74,7 @@ export const jfBrowse = callable<[view: string, parent: string, term: string, st
 export const jfPrepare = callable<[itemId: string, context: string, shuffle: boolean, resume: boolean], { ok: boolean; error?: string; kind?: "audio" | "video"; url?: string; title?: string; count?: number }>("jf_prepare");
 export const jfStart = callable<[url: string], Result>("jf_start");
 export const jfControl = callable<[action: "toggle" | "next" | "prev" | "stop" | "status"], Result<any>>("jf_control");
+export interface JfGroup { id: string; name: string; state: string; people: string[] }
+export interface JfTogether { group: { id: string; name: string } | null; state: string; people: string[]; note: string }
+export const jfTogetherUrl = callable<[], { ok: boolean; error?: string; url?: string }>("jf_together_url");
+export const jfTogether = callable<[action: "list" | "create" | "join" | "leave" | "info", arg: string, url: string], Result<any>>("jf_together");

@@ -13,10 +13,10 @@ import {
     showModal,
 } from "@decky/ui";
 import { useEffect, useState } from "react";
-import { FaPause, FaPlay, FaStepBackward, FaStepForward, FaStop } from "react-icons/fa";
+import { FaPause, FaPlay, FaStepBackward, FaStepForward, FaStop, FaUserFriends } from "react-icons/fa";
 
 import * as backend from "./backend";
-import { JfItem, JfNow, JfStatus } from "./backend";
+import { JfGroup, JfItem, JfNow, JfStatus, JfTogether } from "./backend";
 import { toaster } from "./decky";
 import { useHidePip } from "./modals";
 import { getState, setState } from "./store";
@@ -317,6 +317,139 @@ const BrowserModal = ({ closeModal, section }: { closeModal?: () => void; sectio
 
 export const showJellyfinBrowser = (section: keyof typeof HOME) => showModal(<BrowserModal section={section} />);
 
+// ---- watch together (SyncPlay) ------------------------------------------------
+
+const isJfPage = (url: string) => /#couchpip-(music|video)$/.test(url);
+
+/** Open the picture on the server's page (keeping what's playing) and return its address. */
+const openTogetherPage = async (): Promise<string | null> => {
+    const cur = getState().url;
+    if (isJfPage(cur) && getState().viewMode !== ViewMode.Closed) return cur;
+    const r = await backend.jfTogetherUrl();
+    if (!r.ok || !r.url) {
+        notify(r.error ?? "Set up Jellyfin first");
+        return null;
+    }
+    setState((s) => ({ url: r.url!, viewMode: s.viewMode === ViewMode.Closed ? ViewMode.Picture : s.viewMode }));
+    return r.url;
+};
+
+const TogetherModal = ({ closeModal }: { closeModal?: () => void }) => {
+    useHidePip();
+    const [groups, setGroups] = useState<JfGroup[]>([]);
+    const [info, setInfo] = useState<JfTogether | null>(null);
+    const [name, setName] = useState("Movie night");
+    const [msg, setMsg] = useState("Connecting…");
+    const refresh = async () => {
+        const i = await backend.jfTogether("info", "", "");
+        if (i.ok) setInfo(i.result);
+        const r = await backend.jfTogether("list", "", "");
+        if (r.ok) {
+            setGroups(r.result ?? []);
+            setMsg("");
+        } else setMsg(r.error ?? "Couldn't reach the server");
+    };
+
+    useEffect(() => {
+        let timer: any = null;
+        (async () => {
+            const u = await openTogetherPage();
+            if (!u) {
+                setMsg("Set up Jellyfin first.");
+                return;
+            }
+            const r = await backend.jfTogether("info", "", u); // opens the player in the picture
+            if (!r.ok) {
+                setMsg(r.error ?? "Couldn't open the player");
+                return;
+            }
+            await refresh();
+            timer = setInterval(refresh, 3000);
+        })();
+        return () => clearInterval(timer);
+    }, []);
+
+    const act = async (action: "create" | "join" | "leave", arg = "") => {
+        setMsg(action === "leave" ? "Leaving…" : "Joining…");
+        const r = await backend.jfTogether(action, arg, "");
+        if (!r.ok) {
+            setMsg(r.error ?? "That didn't work");
+            return;
+        }
+        setTimeout(() => refresh(), 600);
+    };
+
+    const row = { width: "100%", marginBottom: 6, textAlign: "left" as const, padding: "8px 12px" };
+    const inGroup = info?.group;
+    return (
+        <ModalRoot closeModal={closeModal} onCancel={closeModal}>
+            <div style={{ fontSize: 22, fontWeight: 600, marginBottom: 6 }}>Watch together</div>
+            <div style={{ fontSize: 13, opacity: 0.75, marginBottom: 12 }}>
+                Everyone in a group sees the same thing at the same moment, and anyone can pause, skip or pick what's next.
+                Friends join from their own Jellyfin app or website with SyncPlay.
+            </div>
+            <Focusable style={{ display: "flex", flexDirection: "column", maxHeight: "56vh", overflowY: "auto" }}>
+                {inGroup && (
+                    <>
+                        <div style={{ fontSize: 15, marginBottom: 8 }}>
+                            In <b>{inGroup.name}</b> with {info!.people.join(", ") || "just you"}
+                            {info!.state ? ` · ${info!.state.toLowerCase()}` : ""}
+                        </div>
+                        <DialogButton
+                            style={row}
+                            onClick={() => {
+                                closeModal?.();
+                                showJellyfinBrowser("movies");
+                            }}
+                        >
+                            Pick a movie for everyone…
+                        </DialogButton>
+                        <DialogButton
+                            style={row}
+                            onClick={() => {
+                                closeModal?.();
+                                showJellyfinBrowser("shows");
+                            }}
+                        >
+                            Pick a show for everyone…
+                        </DialogButton>
+                        <DialogButton style={row} onClick={() => act("leave")}>
+                            Leave the group
+                        </DialogButton>
+                    </>
+                )}
+                {!inGroup && (
+                    <>
+                        {groups.map((g) => (
+                            <DialogButton key={g.id} style={row} onClick={() => act("join", g.id)}>
+                                <div style={{ fontSize: 15, fontWeight: 600 }}>Join {g.name}</div>
+                                <div style={{ fontSize: 12, opacity: 0.7 }}>
+                                    {g.people.join(", ") || "Nobody yet"} · {g.state.toLowerCase()}
+                                </div>
+                            </DialogButton>
+                        ))}
+                        <div style={{ display: "flex", gap: 8, alignItems: "flex-end", marginTop: 6 }}>
+                            <div style={{ flexGrow: 1 }}>
+                                <TextField
+                                    label="New group name"
+                                    value={name}
+                                    onChange={(e: { target: { value: string } }) => setName(e.target.value)}
+                                />
+                            </div>
+                            <DialogButton style={{ width: 150, minWidth: 0 }} onClick={() => act("create", name.trim() || "Movie night")}>
+                                Start group
+                            </DialogButton>
+                        </div>
+                    </>
+                )}
+            </Focusable>
+            {(msg || info?.note) && <div style={{ opacity: 0.7, fontSize: 14, marginTop: 8 }}>{msg || info?.note}</div>}
+        </ModalRoot>
+    );
+};
+
+export const showTogether = () => showModal(<TogetherModal />);
+
 // ---- panel section -----------------------------------------------------------
 
 const nowListeners = new Set<() => void>();
@@ -342,7 +475,8 @@ const NowPlaying = () => {
             nowListeners.delete(tick);
         };
     }, []);
-    if (!now || (!now.kind && !now.error)) return null;
+    const together = now?.together?.group ? now.together : null;
+    if (!now || (!now.kind && !now.error && !together)) return null;
     const act = async (a: "toggle" | "next" | "prev" | "stop") => {
         await backend.jfControl(a);
         const r = await backend.jfControl("status");
@@ -351,6 +485,15 @@ const NowPlaying = () => {
     const btn = { minWidth: 0, flex: 1, padding: "6px 0", display: "flex", justifyContent: "center" } as const;
     return (
         <>
+            {together && (
+                <PanelSectionRow>
+                    <div style={{ fontSize: 12, padding: "0 4px", color: "#cba6f7" }}>
+                        <FaUserFriends style={{ marginRight: 6 }} />
+                        Together in {together.group!.name}: {together.people.join(", ")}
+                        {together.note ? ` · ${together.note}` : ""}
+                    </div>
+                </PanelSectionRow>
+            )}
             {now.kind && (
                 <PanelSectionRow>
                     <div style={{ fontSize: 13, lineHeight: 1.35, padding: "0 4px" }}>
@@ -412,6 +555,12 @@ export const JellyfinSection = () => {
             <PanelSectionRow>
                 <ButtonItem layout="below" onClick={() => showJellyfinBrowser("shows")}>
                     TV shows…
+                </ButtonItem>
+            </PanelSectionRow>
+            <PanelSectionRow>
+                <ButtonItem layout="below" description="Watch in sync with a friend (Jellyfin SyncPlay)" onClick={showTogether}>
+                    <FaUserFriends style={{ marginRight: 8 }} />
+                    Watch together…
                 </ButtonItem>
             </PanelSectionRow>
             <PanelSectionRow>
