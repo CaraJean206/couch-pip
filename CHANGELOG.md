@@ -3,6 +3,59 @@
 All versions of Couch PiP, newest first. Every version was tested on a Steam
 Machine before the next one was made.
 
+## 0.8.0: Watch together
+
+- **Watch together…** in the Jellyfin section uses Jellyfin's SyncPlay: start
+  a group (or join one), and everyone in it watches the same movie, episode or
+  song at the same moment.
+- Anyone in the group can pause, play, skip ahead or back, or pick something
+  new, and it happens for everyone. The Quick Access Menu's playback buttons
+  and **Pick a movie / show for everyone…** both go through the group.
+- Friends join from their own Jellyfin app or website (SyncPlay, the
+  two-people icon) with their own Jellyfin account. Players stay in step: small
+  drifts are evened out by speeding up or slowing down a touch, big ones by
+  jumping.
+- The panel shows who's in the group and when someone joins or leaves.
+
+## 0.7.0: Jellyfin built in
+
+- New **Jellyfin** section in the panel. **Set up Jellyfin…** asks for your
+  server address, user name and password once (the password isn't saved).
+- **Music…**: recently added albums, albums, artists, playlists, search, and
+  **Shuffle all music**. Picking a song plays it and the rest of its album or
+  playlist in the slim music player, without showing the Jellyfin website.
+- **Movies…** and **TV shows…**: continue watching, recently added, next up,
+  all movies and shows (show, season, episode), and search. They play as normal
+  video in the picture. Episodes continue with the rest of the season.
+- **Resume or start over** for anything you stopped partway, and Jellyfin is
+  told what you play, so Continue watching, Next up and watched marks stay right
+  on your other devices.
+- **Now playing** in the panel: song or episode, time, previous, play/pause,
+  next and stop.
+- Files Steam's browser can't play as they are are converted by your server and
+  played through the bundled hls.js.
+
+## 0.6.0: Music player
+
+- **Music player** (replaces "Visualizer only"): hides the website and shows a
+  slim see-through Catppuccin player along the bottom of the picture: album
+  art, song, artist and album, a progress line, the moving bars and a
+  play/pause button. It grows and shrinks with the picture.
+- The Quick Access Menu's play/pause, skip and volume buttons now also work
+  for music (Jellyfin plays songs in an audio element, not a video).
+
+## 0.5.0: Music visualizer
+
+- New **Music visualizer** section: spectrum bars in Catppuccin colors move
+  with whatever the page plays, for example a Jellyfin music library or
+  YouTube. A **Visualizer height** slider sets how tall they are.
+- **Visualizer only** hides the website and its background, so just the bars
+  and the song title float over your game. Turn it off to use the remote.
+  (Became the Music player in 0.6.0.)
+- Only sound from the site itself is used (Jellyfin's own web player, YouTube);
+  media streamed from another address is left alone, so it never goes quiet.
+- Not available in Safe mode, which doesn't change pages.
+
 ## 0.4.11: Controller no longer gets stuck in the picture
 
 - After using the remote to click in a page (for example to start a video),

@@ -52,6 +52,14 @@ The icons are used unmodified.
 Decky Loader and uses the React and UI components it provides. None of their
 code is copied into this project.
 
+## Bundled in the plugin (`vendor/`)
+
+**hls.js** 1.7.4 <https://github.com/video-dev/hls.js>, Apache License 2.0,
+Copyright (c) 2017 Dailymotion. `vendor/hls.light.min.js` is the project's
+unmodified "light" build (only the source-map comment removed). It plays
+Jellyfin video streams that the server converts for Steam's browser. Its full
+license is in `vendor/hls.js-LICENSE`.
+
 ## Referenced
 
 **SDL (Simple DirectMedia Layer)** <https://github.com/libsdl-org/SDL>,

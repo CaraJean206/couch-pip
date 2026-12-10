@@ -36,6 +36,17 @@ see [Credits](#credits).
   home media server.
 - **Dark mode and transparency.** Sites with a dark theme use it, or force
   dark on every site. A transparency slider lets your game show through.
+- **Jellyfin built in.** Sign in once, then pick music, movies and TV shows in
+  the panel. Music plays in a slim see-through player with moving bars along
+  the bottom of the picture; movies and episodes play as normal video, resume
+  where you stopped, and Jellyfin remembers what you watched.
+- **Watch together.** Start or join a Jellyfin SyncPlay group and watch in
+  sync with a friend on their own Jellyfin app. Either of you can pause, skip
+  or pick what's next.
+- **Music visualizer.** Catppuccin-colored bars that move with the music, for
+  Jellyfin, YouTube and other sites. **Music player** hides the website and
+  shows a slim see-through player (art, song, progress, bars, play/pause)
+  along the bottom of the picture.
 - **Updates itself.** Checks this repository for new versions and installs
   them with one press through Decky's normal install prompt.
 
