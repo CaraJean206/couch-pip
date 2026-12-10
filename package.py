@@ -44,6 +44,13 @@ def build_zip():
     with open(ZIP, "rb") as src, open(named, "wb") as dst:
         dst.write(src.read())
     print(f"wrote {named}")
+    # Fixed-name copy at release/couch-pip.zip, the same path every plugin uses
+    # (overwritten each build). couch-pip.zip above stays for existing installs.
+    os.makedirs(os.path.join(ROOT, "release"), exist_ok=True)
+    fixed = os.path.join(ROOT, "release", "couch-pip.zip")
+    with open(ZIP, "rb") as src, open(fixed, "wb") as dst:
+        dst.write(src.read())
+    print(f"wrote {fixed}")
 
 
 def sha256(path):
