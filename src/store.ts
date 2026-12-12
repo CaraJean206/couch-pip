@@ -26,10 +26,13 @@ export interface State {
     dark: "off" | "prefer" | "force"; // prefer = use sites' dark theme; force = darken every site
     opacity: number; // 0.3 .. 1 (1 = solid)
     volume: number | null; // 0..1 chosen with Couch PiP, kept on the page (null: the site's own)
+    viz: boolean; // music visualizer bars over the picture
+    vizOnly: boolean; // hide the website, show just the visualizer over the game
+    vizHeight: number; // 0.1 .. 1, share of the picture's height
 }
 
 const STORAGE_KEY = "couch-pip";
-const PERSISTED: (keyof State)[] = ["position", "margin", "size", "url", "bookmarks", "useDevicePixels", "autofill", "posX", "posY", "safe", "dark", "opacity", "volume"];
+const PERSISTED: (keyof State)[] = ["position", "margin", "size", "url", "bookmarks", "useDevicePixels", "autofill", "posX", "posY", "safe", "dark", "opacity", "volume", "viz", "vizOnly", "vizHeight"];
 
 const defaults: State = {
     viewMode: ViewMode.Closed,
@@ -51,6 +54,9 @@ const defaults: State = {
     dark: "prefer",
     opacity: 1,
     volume: null,
+    viz: false,
+    vizOnly: false,
+    vizHeight: 0.35,
 };
 
 const load = (): State => {
@@ -67,6 +73,10 @@ const load = (): State => {
         state.opacity = Math.min(1, Math.max(0.3, state.opacity));
         if (typeof state.volume !== "number" || !isFinite(state.volume)) state.volume = null;
         else state.volume = Math.min(1, Math.max(0, state.volume));
+        state.viz = state.viz === true;
+        state.vizOnly = state.vizOnly === true;
+        if (typeof state.vizHeight !== "number" || !isFinite(state.vizHeight)) state.vizHeight = defaults.vizHeight;
+        state.vizHeight = Math.min(1, Math.max(0.1, state.vizHeight));
         return state;
     } catch {
         return { ...defaults };

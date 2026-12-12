@@ -5,14 +5,14 @@ import { definePlugin, routerHook } from "./decky";
 import { PipOuter } from "./pip";
 import { Settings } from "./settings";
 import { setState } from "./store";
-import { startUpdateChecks } from "./updates";
+import { startForgejoChecks } from "./forgejo";
 import { PLUGIN_NAME, ViewMode } from "./util";
 
 export default definePlugin(() => {
     // Start closed after every reboot or reload; settings are remembered.
     setState({ viewMode: ViewMode.Closed, visible: true });
     routerHook.addGlobalComponent("CouchPiP", PipOuter);
-    const stopUpdates = startUpdateChecks();
+    const stopUpdates = startForgejoChecks();
 
     return {
         name: PLUGIN_NAME,

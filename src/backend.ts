@@ -17,7 +17,7 @@ export const insertText = callable<[text: string], Result<string>>("insert_text"
 export const media = callable<[action: string, amount: number], Result<any>>("media");
 export const back = callable<[], Result<string>>("back");
 export const reload = callable<[], Result>("reload");
-export const setOptions = callable<[autofill: boolean, safe: boolean, dark: string, opacity: number, volume: number | null], Result>("set_options");
+export const setOptions = callable<[autofill: boolean, safe: boolean, dark: string, opacity: number, volume: number | null, viz: boolean, vizOnly: boolean, vizHeight: number], Result>("set_options");
 export const listInputDevices = callable<[], { ok: boolean; error?: string; user?: string; devices?: { name: string; events: string[]; readable: string[]; abs: string }[]; hidraw?: { dev: string; readable: boolean }[] }>("list_input_devices");
 export interface PadStatus { ok: boolean; devices: number; reports: number; touches: number; sent: number; error: string }
 export const padsStart = callable<[], PadStatus>("pads_start");
@@ -57,3 +57,24 @@ export const changeVolume = async (amount: number): Promise<Result<any>> => {
     if (m) setState({ volume: Number(m[1]) / 100 });
     return r;
 };
+
+// ---- Jellyfin ----------------------------------------------------------------
+
+export interface JfStatus { ok: boolean; ready: boolean; server: string; serverName: string; user: string; error?: string }
+export interface JfItem {
+    id: string; name: string; type: string; sub: string; runtime: number; resume: number; played: boolean;
+    seriesId?: string; seasonId?: string; albumId?: string; artist: string; album: string;
+}
+export interface JfNow { kind: "audio" | "video" | null; title?: string; sub?: string; playing?: boolean; pos?: number; dur?: number; index?: number; count?: number; error?: string; together?: JfTogether }
+
+export const jfStatus = callable<[], JfStatus>("jf_status");
+export const jfLogin = callable<[server: string, username: string, password: string], JfStatus>("jf_login");
+export const jfLogout = callable<[], JfStatus>("jf_logout");
+export const jfBrowse = callable<[view: string, parent: string, term: string, start: number], { ok: boolean; error?: string; items?: JfItem[]; total?: number }>("jf_browse");
+export const jfPrepare = callable<[itemId: string, context: string, shuffle: boolean, resume: boolean], { ok: boolean; error?: string; kind?: "audio" | "video"; url?: string; title?: string; count?: number }>("jf_prepare");
+export const jfStart = callable<[url: string], Result>("jf_start");
+export const jfControl = callable<[action: "toggle" | "next" | "prev" | "stop" | "status"], Result<any>>("jf_control");
+export interface JfGroup { id: string; name: string; state: string; people: string[] }
+export interface JfTogether { group: { id: string; name: string } | null; state: string; people: string[]; note: string }
+export const jfTogetherUrl = callable<[], { ok: boolean; error?: string; url?: string }>("jf_together_url");
+export const jfTogether = callable<[action: "list" | "create" | "join" | "leave" | "info", arg: string, url: string], Result<any>>("jf_together");

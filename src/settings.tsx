@@ -5,8 +5,9 @@ import { FaBackward, FaExpand, FaForward, FaGamepad, FaPlay, FaTimes, FaTv, FaVo
 import * as backend from "./backend";
 import { showAddressModal, showSourcesModal } from "./modals";
 import { lastBounds, viewFunctions } from "./pip";
+import { JellyfinSection } from "./jellyfin";
 import { findSteamInput, showRemote } from "./remote";
-import { VERSION, checkForUpdate, installUpdate } from "./updates";
+import { ForgejoUpdatesSection } from "./forgejo";
 import { getState, setState, useStore } from "./store";
 import { MARGINS, POSITION_LABELS, POSITION_XY, Position, ViewMode, getScreen, hostOf, placeOf, spotAt } from "./util";
 
@@ -240,45 +241,6 @@ const Diagnostics = () => {
     );
 };
 
-const UpdateBanner = () => {
-    const { update } = useStore();
-    if (!update) return null;
-    return (
-        <PanelSection>
-            <PanelSectionRow>
-                <ButtonItem layout="below" onClick={() => installUpdate(update)}>
-                    ⬆ Update to {update.version}
-                </ButtonItem>
-            </PanelSectionRow>
-        </PanelSection>
-    );
-};
-
-const VersionRow = () => {
-    const [msg, setMsg] = useState("");
-    return (
-        <PanelSection>
-            <PanelSectionRow>
-                <ButtonItem
-                    layout="below"
-                    description={msg || `Version ${VERSION}`}
-                    onClick={async () => {
-                        setMsg("Checking…");
-                        try {
-                            const u = await checkForUpdate();
-                            setMsg(u ? `Version ${u.version} is available` : `Version ${VERSION} is the newest`);
-                        } catch (e: any) {
-                            setMsg(`Couldn't check: ${e?.message ?? e}`);
-                        }
-                    }}
-                >
-                    Check for updates
-                </ButtonItem>
-            </PanelSectionRow>
-        </PanelSection>
-    );
-};
-
 export const Settings = () => {
     const s = useStore();
     const open = s.viewMode !== ViewMode.Closed;
@@ -291,7 +253,6 @@ export const Settings = () => {
     if (!open) {
         return (
             <>
-            <UpdateBanner />
             <PanelSection>
                 <PanelSectionRow>
                     <ButtonItem layout="below" onClick={() => setState({ viewMode: ViewMode.Picture, visible: true })}>
@@ -305,7 +266,8 @@ export const Settings = () => {
                     </ButtonItem>
                 </PanelSectionRow>
             </PanelSection>
-            <VersionRow />
+            <JellyfinSection />
+            <ForgejoUpdatesSection />
             </>
         );
     }
@@ -314,7 +276,6 @@ export const Settings = () => {
 
     return (
         <>
-            <UpdateBanner />
             <PanelSection>
                 <PanelSectionRow>
                     <ButtonItem layout="below" onClick={showRemote}>
@@ -363,6 +324,8 @@ export const Settings = () => {
                 </PanelSectionRow>
             </PanelSection>
 
+            <JellyfinSection />
+
             <PanelSection title="Look">
                 <PanelSectionRow>
                     <ToggleField
@@ -396,6 +359,50 @@ export const Settings = () => {
                         onChange={(v: number) => setState({ opacity: 1 - v / 100 })}
                     />
                 </PanelSectionRow>
+            </PanelSection>
+
+            <PanelSection title="Music visualizer">
+                <PanelSectionRow>
+                    <ToggleField
+                        label="Music visualizer"
+                        description={
+                            s.safe
+                                ? "Turn off Safe mode to use it"
+                                : "Bars that move with the music, for Jellyfin, YouTube and other sites"
+                        }
+                        checked={s.viz}
+                        disabled={s.safe}
+                        onChange={(v: boolean) => setState({ viz: v })}
+                    />
+                </PanelSectionRow>
+                {s.viz && !s.safe && (
+                    <>
+                        <PanelSectionRow>
+                            <ToggleField
+                                label="Music player"
+                                description="Hide the website and show a slim see-through player with the bars along the bottom. Turn off to use the remote."
+                                checked={s.vizOnly}
+                                onChange={(v: boolean) => setState({ vizOnly: v })}
+                            />
+                        </PanelSectionRow>
+                        {!s.vizOnly && (
+                        <PanelSectionRow>
+                            <SliderField
+                                label="Visualizer height"
+                                description="Share of the picture's height"
+                                value={Math.round(s.vizHeight * 100)}
+                                min={10}
+                                max={100}
+                                step={5}
+                                showValue
+                                valueSuffix="%"
+                                resetValue={35}
+                                onChange={(v: number) => setState({ vizHeight: v / 100 })}
+                            />
+                        </PanelSectionRow>
+                        )}
+                    </>
+                )}
             </PanelSection>
 
             {s.viewMode === ViewMode.Picture && (
@@ -470,7 +477,7 @@ export const Settings = () => {
             </PanelSection>
 
             {s.showDiagnostics && <Diagnostics />}
-            <VersionRow />
+            <ForgejoUpdatesSection />
         </>
     );
 };

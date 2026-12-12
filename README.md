@@ -36,8 +36,19 @@ see [Credits](#credits).
   home media server.
 - **Dark mode and transparency.** Sites with a dark theme use it, or force
   dark on every site. A transparency slider lets your game show through.
-- **Updates itself.** Checks this repository for new versions and installs
-  them with one press through Decky's normal install prompt.
+- **Jellyfin built in.** Sign in once, then pick music, movies and TV shows in
+  the panel. Music plays in a slim see-through player with moving bars along
+  the bottom of the picture; movies and episodes play as normal video, resume
+  where you stopped, and Jellyfin remembers what you watched.
+- **Watch together.** Start or join a Jellyfin SyncPlay group and watch in
+  sync with a friend on their own Jellyfin app. Either of you can pause, skip
+  or pick what's next.
+- **Music visualizer.** Catppuccin-colored bars that move with the music, for
+  Jellyfin, YouTube and other sites. **Music player** hides the website and
+  shows a slim see-through player (art, song, progress, bars, play/pause)
+  along the bottom of the picture.
+- **Updates itself.** Checks a Forgejo server (set under **Updates**) for
+  new versions and installs them through Decky's normal install prompt.
 
 ## Install
 
@@ -50,9 +61,13 @@ see [Credits](#credits).
    https://raw.githubusercontent.com/CaraJean206/couch-pip/main/couch-pip.zip
    ```
 
-After that, new versions show up as a notification and an **Update** button
-at the top of the plugin's panel. You can also press **Check for updates** at
-the bottom.
+After that, the **Updates** section at the bottom of the panel checks a
+Forgejo server for new versions (the newest release with a zip, or
+`release/couch-pip.zip` on the main branch). Set its address and owner under
+**Forgejo server…**; the setting is shared by every plugin that uses the same
+updater. With **Update automatically** on, Decky's install prompt opens by
+itself when a new version is found (never during a game); otherwise you get a
+notification and an **Update** button.
 
 ## Please read: sign-ins and paid services
 
@@ -161,8 +176,9 @@ lot. Please [open an issue](https://github.com/CaraJean206/couch-pip/issues).
 ## Security
 
 Couch PiP runs as your normal user (no root), uses only Python's standard
-library, never runs downloaded code, and only accepts updates from this
-repository pinned to an exact commit with a checked fingerprint. The build is
+library, never runs downloaded code, and only accepts updates for Couch PiP
+from the Forgejo server you set, pinned to an exact commit with a checked
+fingerprint. The build is
 reproducible and checked automatically. See [SECURITY.md](SECURITY.md) for
 exactly what it accesses and how to verify it.
 
@@ -200,7 +216,8 @@ python3 package.py
 ```
 
 Release steps are at the top of `package.py`. It builds `couch-pip.zip` and
-writes `version.json`, which the update check reads.
+writes `version.json` (read by versions before 0.9.0). From 0.9.0 the update
+check reads `package.json` and `release/couch-pip.zip` from Forgejo.
 
 ## Credits
 
