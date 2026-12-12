@@ -3,6 +3,15 @@
 All versions of Couch PiP, newest first. Every version was tested on a Steam
 Machine before the next one was made.
 
+## 0.9.2: The picture shows over games again
+
+- Fixed the picture only showing while the Quick Access Menu was open (the
+  sound played, but the game covered the video). Newer Steam builds hide the
+  part of Steam that Couch PiP used to keep its layer over the game, so it now
+  asks Steam's main window directly, and only falls back to the old way on
+  older Steam builds.
+- **Diagnostics** shows an **Over games** line saying which way was used.
+
 ## 0.9.1: Music visualizer and music player removed
 
 - Removed the **Music visualizer** and the **Music player** strip. The music

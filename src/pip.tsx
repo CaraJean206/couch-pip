@@ -26,13 +26,80 @@ const isCompositionHook = (fn: any) => {
     );
 };
 
+// Older Steam builds: the hook Steam's toasts use, found by what it calls.
 // Newer @decky/ui has findModuleExport; older builds only findModuleChild.
-const useUIComposition: ((c: UIComposition) => void) | undefined =
-    findModuleExport?.(isCompositionHook) ??
-    findModuleChild?.((m: any) => {
-        if (typeof m !== "object") return undefined;
-        for (const prop in m) if (isCompositionHook(m[prop])) return m[prop];
-    });
+const findCompositionHook = (): ((c: UIComposition, name?: string) => void) | null => {
+    try {
+        return (
+            findModuleExport?.(isCompositionHook) ??
+            findModuleChild?.((m: any) => {
+                if (typeof m !== "object" || !m) return undefined;
+                for (const prop in m) if (isCompositionHook(m[prop])) return m[prop];
+            }) ??
+            null
+        );
+    } catch {
+        return null;
+    }
+};
+const moduleCompositionHook = findCompositionHook();
+
+const REQUEST_NAME = "CouchPiP";
+
+/** The main window's composition store. Newer Steam builds (the Vite client)
+ * keep the hook above out of reach, but this store is still there and does
+ * the same job. */
+const compositionStore = (): any => {
+    const stores = [
+        (Router as any).WindowStore?.GamepadUIMainWindowInstance,
+        (window as any).SteamUIStore?.WindowStore?.GamepadUIMainWindowInstance,
+    ];
+    for (const w of stores) {
+        const store = w?.CompositionStateStore ?? w?.m_CompositionStateStore;
+        if (
+            typeof store?.AddMinimumCompositionStateRequest === "function" &&
+            typeof store?.RemoveMinimumCompositionStateRequest === "function"
+        )
+            return store;
+    }
+    return null;
+};
+
+/** How the picture is kept over games, shown in the diagnostics panel. */
+export let compositionMethod = "not started";
+
+/** Keep Steam's UI layer (and so the picture) drawn over the running game.
+ * Uses the main window's store whenever it's there, since that works on every
+ * Steam build, and Steam's own hook only as a fallback. */
+const OverGame = () => {
+    const [store] = useState(compositionStore);
+    useEffect(() => {
+        if (!store) return;
+        compositionMethod = "main window store";
+        try {
+            store.AddMinimumCompositionStateRequest(UIComposition.Notification, REQUEST_NAME);
+        } catch (e) {
+            compositionMethod = `store failed: ${e}`;
+            return;
+        }
+        return () => {
+            try {
+                store.RemoveMinimumCompositionStateRequest(UIComposition.Notification, REQUEST_NAME);
+            } catch {
+                // ignore
+            }
+        };
+    }, [store]);
+    if (!store) {
+        if (moduleCompositionHook) {
+            compositionMethod = "Steam hook";
+            moduleCompositionHook(UIComposition.Notification);
+        } else {
+            compositionMethod = "not found (picture only shows with Steam's menus open)";
+        }
+    }
+    return null;
+};
 
 interface Rect {
     x: number;
@@ -74,8 +141,6 @@ export const viewFunctions = () => {
 };
 
 const Browser = ({ url, visible, bounds, devicePixels, controlling }: { url: string; visible: boolean; bounds: Rect; devicePixels: boolean; controlling: boolean }) => {
-    useUIComposition?.(UIComposition.Notification);
-
     const [{ view, browser }] = useState(() => {
         const root: any = Router.WindowStore?.GamepadUIMainWindowInstance;
         const view = root.CreateBrowserView(VIEW_NAME);
@@ -248,5 +313,11 @@ const Pip = () => {
 
 export const PipOuter = () => {
     const { viewMode } = useStore();
-    return viewMode === ViewMode.Closed ? null : <Pip />;
+    if (viewMode === ViewMode.Closed) return null;
+    return (
+        <>
+            <OverGame />
+            <Pip />
+        </>
+    );
 };

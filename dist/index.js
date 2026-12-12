@@ -428,10 +428,59 @@ var isCompositionHook = (fn) => {
   const src = fn.toString();
   return src.includes("AddMinimumCompositionStateRequest") && src.includes("ChangeMinimumCompositionStateRequest") && src.includes("RemoveMinimumCompositionStateRequest") && !src.includes("m_mapCompositionStateRequests");
 };
-var useUIComposition = (0, import_ui2.findModuleExport)?.(isCompositionHook) ?? (0, import_ui2.findModuleChild)?.((m) => {
-  if (typeof m !== "object") return void 0;
-  for (const prop in m) if (isCompositionHook(m[prop])) return m[prop];
-});
+var findCompositionHook = () => {
+  try {
+    return (0, import_ui2.findModuleExport)?.(isCompositionHook) ?? (0, import_ui2.findModuleChild)?.((m) => {
+      if (typeof m !== "object" || !m) return void 0;
+      for (const prop in m) if (isCompositionHook(m[prop])) return m[prop];
+    }) ?? null;
+  } catch {
+    return null;
+  }
+};
+var moduleCompositionHook = findCompositionHook();
+var REQUEST_NAME = "CouchPiP";
+var compositionStore = () => {
+  const stores = [
+    import_ui2.Router.WindowStore?.GamepadUIMainWindowInstance,
+    window.SteamUIStore?.WindowStore?.GamepadUIMainWindowInstance
+  ];
+  for (const w of stores) {
+    const store = w?.CompositionStateStore ?? w?.m_CompositionStateStore;
+    if (typeof store?.AddMinimumCompositionStateRequest === "function" && typeof store?.RemoveMinimumCompositionStateRequest === "function")
+      return store;
+  }
+  return null;
+};
+var compositionMethod = "not started";
+var OverGame = () => {
+  const [store] = (0, import_react4.useState)(compositionStore);
+  (0, import_react4.useEffect)(() => {
+    if (!store) return;
+    compositionMethod = "main window store";
+    try {
+      store.AddMinimumCompositionStateRequest(1 /* Notification */, REQUEST_NAME);
+    } catch (e) {
+      compositionMethod = `store failed: ${e}`;
+      return;
+    }
+    return () => {
+      try {
+        store.RemoveMinimumCompositionStateRequest(1 /* Notification */, REQUEST_NAME);
+      } catch {
+      }
+    };
+  }, [store]);
+  if (!store) {
+    if (moduleCompositionHook) {
+      compositionMethod = "Steam hook";
+      moduleCompositionHook(1 /* Notification */);
+    } else {
+      compositionMethod = "not found (picture only shows with Steam's menus open)";
+    }
+  }
+  return null;
+};
 var lastBounds = null;
 var VIEW_NAME = "couchpip";
 var currentView = null;
@@ -459,7 +508,6 @@ var viewFunctions = () => {
 Browser: ${browser ? names(browser).join(", ") : "?"}`;
 };
 var Browser = ({ url, visible, bounds, devicePixels, controlling }) => {
-  useUIComposition?.(1 /* Notification */);
   const [{ view, browser }] = (0, import_react4.useState)(() => {
     const root = import_ui2.Router.WindowStore?.GamepadUIMainWindowInstance;
     const view2 = root.CreateBrowserView(VIEW_NAME);
@@ -594,7 +642,11 @@ var Pip = () => {
 };
 var PipOuter = () => {
   const { viewMode } = useStore();
-  return viewMode === 3 /* Closed */ ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pip, {});
+  if (viewMode === 3 /* Closed */) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(OverGame, {}),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pip, {})
+  ] });
 };
 
 // src/settings.tsx
@@ -1829,6 +1881,9 @@ var Diagnostics = () => {
       /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("br", {}),
       "PiP bounds: ",
       lastBounds ? `${lastBounds.x},${lastBounds.y} ${lastBounds.width}\xD7${lastBounds.height}` : "none",
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("br", {}),
+      "Over games: ",
+      compositionMethod,
       /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("br", {}),
       "Page: ",
       s.url
