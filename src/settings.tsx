@@ -361,50 +361,6 @@ export const Settings = () => {
                 </PanelSectionRow>
             </PanelSection>
 
-            <PanelSection title="Music visualizer">
-                <PanelSectionRow>
-                    <ToggleField
-                        label="Music visualizer"
-                        description={
-                            s.safe
-                                ? "Turn off Safe mode to use it"
-                                : "Bars that move with the music, for Jellyfin, YouTube and other sites"
-                        }
-                        checked={s.viz}
-                        disabled={s.safe}
-                        onChange={(v: boolean) => setState({ viz: v })}
-                    />
-                </PanelSectionRow>
-                {s.viz && !s.safe && (
-                    <>
-                        <PanelSectionRow>
-                            <ToggleField
-                                label="Music player"
-                                description="Hide the website and show a slim see-through player with the bars along the bottom. Turn off to use the remote."
-                                checked={s.vizOnly}
-                                onChange={(v: boolean) => setState({ vizOnly: v })}
-                            />
-                        </PanelSectionRow>
-                        {!s.vizOnly && (
-                        <PanelSectionRow>
-                            <SliderField
-                                label="Visualizer height"
-                                description="Share of the picture's height"
-                                value={Math.round(s.vizHeight * 100)}
-                                min={10}
-                                max={100}
-                                step={5}
-                                showValue
-                                valueSuffix="%"
-                                resetValue={35}
-                                onChange={(v: number) => setState({ vizHeight: v / 100 })}
-                            />
-                        </PanelSectionRow>
-                        )}
-                    </>
-                )}
-            </PanelSection>
-
             {s.viewMode === ViewMode.Picture && (
                 <PanelSection title="Picture">
                     <PanelSectionRow>

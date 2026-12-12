@@ -51,6 +51,11 @@ declare module "react-icons/fa" {
     export const FaVolumeUp: any;
     export const FaExpand: any;
     export const FaTimes: any;
+    export const FaPause: any;
+    export const FaStepBackward: any;
+    export const FaStepForward: any;
+    export const FaStop: any;
+    export const FaUserFriends: any;
 }
 
 declare namespace JSX {

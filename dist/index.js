@@ -301,7 +301,7 @@ var import_react4 = __toESM(require_react(), 1);
 // src/store.ts
 var import_react3 = __toESM(require_react(), 1);
 var STORAGE_KEY = "couch-pip";
-var PERSISTED = ["position", "margin", "size", "url", "bookmarks", "useDevicePixels", "autofill", "posX", "posY", "safe", "dark", "opacity", "volume", "viz", "vizOnly", "vizHeight"];
+var PERSISTED = ["position", "margin", "size", "url", "bookmarks", "useDevicePixels", "autofill", "posX", "posY", "safe", "dark", "opacity", "volume"];
 var defaults = {
   viewMode: 3 /* Closed */,
   previousMode: 2 /* Picture */,
@@ -321,10 +321,7 @@ var defaults = {
   remoteGuideTop: null,
   dark: "prefer",
   opacity: 1,
-  volume: null,
-  viz: false,
-  vizOnly: false,
-  vizHeight: 0.35
+  volume: null
 };
 var load = () => {
   try {
@@ -339,10 +336,6 @@ var load = () => {
     state2.opacity = Math.min(1, Math.max(0.3, state2.opacity));
     if (typeof state2.volume !== "number" || !isFinite(state2.volume)) state2.volume = null;
     else state2.volume = Math.min(1, Math.max(0, state2.volume));
-    state2.viz = state2.viz === true;
-    state2.vizOnly = state2.vizOnly === true;
-    if (typeof state2.vizHeight !== "number" || !isFinite(state2.vizHeight)) state2.vizHeight = defaults.vizHeight;
-    state2.vizHeight = Math.min(1, Math.max(0.1, state2.vizHeight));
     return state2;
   } catch {
     return { ...defaults };
@@ -569,11 +562,11 @@ var computeBounds = (s, obs) => {
   }
   return { x: Math.round(x), y: Math.round(y), width, height };
 };
-var useAutoAttach = (url, autofill, safe, dark, opacity, volume, viz, vizOnly, vizHeight) => {
+var useAutoAttach = (url, autofill, safe, dark, opacity, volume) => {
   (0, import_react4.useEffect)(() => {
     let cancelled = false;
     (async () => {
-      await setOptions(autofill, safe, dark, opacity, volume, viz, vizOnly, vizHeight);
+      await setOptions(autofill, safe, dark, opacity, volume);
       if (safe && dark === "off" && opacity >= 0.999) return;
       const r = await ensureAttached(url, 20);
       if (!cancelled && !r.ok) console.warn("Couch PiP: couldn't connect to page", r.error);
@@ -581,14 +574,11 @@ var useAutoAttach = (url, autofill, safe, dark, opacity, volume, viz, vizOnly, v
     return () => {
       cancelled = true;
     };
-  }, [url, autofill, safe, dark, opacity, volume, viz, vizOnly, vizHeight]);
+  }, [url, autofill, safe, dark, opacity, volume]);
 };
 var Pip = () => {
   const s = useStore();
-  const music = s.url.endsWith("#couchpip-music");
-  const video = s.url.endsWith("#couchpip-video");
-  const viz = (s.viz || music) && !video;
-  useAutoAttach(s.url, s.autofill, s.safe, s.dark, s.opacity, s.volume, viz, viz && (s.vizOnly || music), s.vizHeight);
+  useAutoAttach(s.url, s.autofill, s.safe, s.dark, s.opacity, s.volume);
   const obs = useObstructions();
   const bounds = computeBounds(s, s.viewMode === 4 /* Remote */ ? { nav: 0, qam: 0 } : obs);
   return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
@@ -865,16 +855,6 @@ var SetupModal = ({ closeModal }) => {
 };
 var showJellyfinSetup = () => (0, import_ui4.showModal)(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(SetupModal, {}));
 var HOME = {
-  music: {
-    title: "Music",
-    extra: "shuffle",
-    entries: [
-      { label: "Recently added albums", screen: { title: "Recently added", view: "recent_albums" } },
-      { label: "Albums", screen: { title: "Albums", view: "albums" } },
-      { label: "Artists", screen: { title: "Artists", view: "artists" } },
-      { label: "Playlists", screen: { title: "Playlists", view: "playlists" } }
-    ]
-  },
   movies: {
     title: "Movies",
     entries: [
@@ -978,7 +958,6 @@ var BrowserModal = ({ closeModal, section }) => {
     /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.Focusable, { style: { display: "flex", flexDirection: "column", maxHeight: "62vh", overflowY: "auto" }, children: [
       stack.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: row, onClick: pop, children: "\u2039 Back" }),
       !top && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-        home.extra === "shuffle" && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: row, onClick: () => play("__all_music__"), children: "Shuffle all music" }),
         home.entries.map((e) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: row, onClick: () => push(e.screen), children: e.label }, e.label)),
         /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", gap: 8, alignItems: "flex-end", marginTop: 6 }, children: [
           /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { flexGrow: 1 }, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
@@ -1197,11 +1176,10 @@ var JellyfinSection = () => {
   const st = useJfStatus();
   if (!st) return null;
   if (!st.ready) {
-    return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSection, { title: "Jellyfin", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.ButtonItem, { layout: "below", description: "Play your music, movies and shows in the picture", onClick: showJellyfinSetup, children: "Set up Jellyfin\u2026" }) }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSection, { title: "Jellyfin", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.ButtonItem, { layout: "below", description: "Play your movies and shows in the picture", onClick: showJellyfinSetup, children: "Set up Jellyfin\u2026" }) }) });
   }
   return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.PanelSection, { title: "Jellyfin", children: [
     /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(NowPlaying, {}),
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.ButtonItem, { layout: "below", onClick: () => showJellyfinBrowser("music"), children: "Music\u2026" }) }),
     /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.ButtonItem, { layout: "below", onClick: () => showJellyfinBrowser("movies"), children: "Movies\u2026" }) }),
     /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.ButtonItem, { layout: "below", onClick: () => showJellyfinBrowser("shows"), children: "TV shows\u2026" }) }),
     /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.ButtonItem, { layout: "below", description: "Watch in sync with a friend (Jellyfin SyncPlay)", onClick: showTogether, children: [
@@ -2067,44 +2045,6 @@ var Settings = () => {
           onChange: (v) => setState({ opacity: 1 - v / 100 })
         }
       ) })
-    ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { title: "Music visualizer", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-        import_ui7.ToggleField,
-        {
-          label: "Music visualizer",
-          description: s.safe ? "Turn off Safe mode to use it" : "Bars that move with the music, for Jellyfin, YouTube and other sites",
-          checked: s.viz,
-          disabled: s.safe,
-          onChange: (v) => setState({ viz: v })
-        }
-      ) }),
-      s.viz && !s.safe && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-          import_ui7.ToggleField,
-          {
-            label: "Music player",
-            description: "Hide the website and show a slim see-through player with the bars along the bottom. Turn off to use the remote.",
-            checked: s.vizOnly,
-            onChange: (v) => setState({ vizOnly: v })
-          }
-        ) }),
-        !s.vizOnly && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-          import_ui7.SliderField,
-          {
-            label: "Visualizer height",
-            description: "Share of the picture's height",
-            value: Math.round(s.vizHeight * 100),
-            min: 10,
-            max: 100,
-            step: 5,
-            showValue: true,
-            valueSuffix: "%",
-            resetValue: 35,
-            onChange: (v) => setState({ vizHeight: v / 100 })
-          }
-        ) })
-      ] })
     ] }),
     s.viewMode === 2 /* Picture */ && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { title: "Picture", children: [
       /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(PositionGrid, {}) }),

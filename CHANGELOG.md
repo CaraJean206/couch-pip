@@ -3,6 +3,14 @@
 All versions of Couch PiP, newest first. Every version was tested on a Steam
 Machine before the next one was made.
 
+## 0.9.1: Music visualizer and music player removed
+
+- Removed the **Music visualizer** and the **Music player** strip. The music
+  player hid the website on purpose, which made the picture look like it had
+  disappeared while the sound kept playing.
+- Music is no longer in Couch PiP's Jellyfin section (or its search); use
+  Couch Tunes for music. Movies, TV shows and Watch together stay.
+
 ## 0.9.0: Updates from Forgejo
 
 - Updates now come from a Forgejo server instead of GitHub. The new

@@ -213,12 +213,11 @@ export const computeBounds = (s: State, obs: { nav: number; qam: number }): Rect
 /** Connect to the page as soon as it loads, so scrollbars hide and auto-fill works. */
 const useAutoAttach = (
     url: string, autofill: boolean, safe: boolean, dark: string, opacity: number, volume: number | null,
-    viz: boolean, vizOnly: boolean, vizHeight: number,
 ) => {
     useEffect(() => {
         let cancelled = false;
         (async () => {
-            await backend.setOptions(autofill, safe, dark, opacity, volume, viz, vizOnly, vizHeight);
+            await backend.setOptions(autofill, safe, dark, opacity, volume);
             // Safe mode only connects when the remote is used, unless dark mode or
             // transparency need the connection (they don't change the page itself).
             if (safe && dark === "off" && opacity >= 0.999) return;
@@ -228,17 +227,12 @@ const useAutoAttach = (
         return () => {
             cancelled = true;
         };
-    }, [url, autofill, safe, dark, opacity, volume, viz, vizOnly, vizHeight]);
+    }, [url, autofill, safe, dark, opacity, volume]);
 };
 
 const Pip = () => {
     const s = useStore();
-    // Jellyfin from the panel: music always uses the music player; movies and
-    // episodes play as plain video, without bars over them.
-    const music = s.url.endsWith("#couchpip-music");
-    const video = s.url.endsWith("#couchpip-video");
-    const viz = (s.viz || music) && !video;
-    useAutoAttach(s.url, s.autofill, s.safe, s.dark, s.opacity, s.volume, viz, viz && (s.vizOnly || music), s.vizHeight);
+    useAutoAttach(s.url, s.autofill, s.safe, s.dark, s.opacity, s.volume);
     const obs = useObstructions();
     const bounds = computeBounds(s, s.viewMode === ViewMode.Remote ? { nav: 0, qam: 0 } : obs);
     return (

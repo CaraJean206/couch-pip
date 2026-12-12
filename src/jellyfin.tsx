@@ -1,6 +1,5 @@
-// Jellyfin built in: sign in once, browse music, movies and shows from the
-// panel, and play them in the picture. Music plays in the slim music player
-// (bars, song, art); movies and episodes play as normal video.
+// Jellyfin built in: sign in once, browse movies and shows from the panel,
+// and play them in the picture. (Music is Couch Tunes' job.)
 import {
     ButtonItem,
     ConfirmModal,
@@ -130,17 +129,7 @@ interface Screen {
     playable?: { id: string; label: string }; // a "Play all / Shuffle" header for albums, playlists, seasons, artists
 }
 
-const HOME: Record<string, { title: string; entries: { label: string; screen: Screen }[]; extra?: "shuffle" }> = {
-    music: {
-        title: "Music",
-        extra: "shuffle",
-        entries: [
-            { label: "Recently added albums", screen: { title: "Recently added", view: "recent_albums" } },
-            { label: "Albums", screen: { title: "Albums", view: "albums" } },
-            { label: "Artists", screen: { title: "Artists", view: "artists" } },
-            { label: "Playlists", screen: { title: "Playlists", view: "playlists" } },
-        ],
-    },
+const HOME: Record<string, { title: string; entries: { label: string; screen: Screen }[] }> = {
     movies: {
         title: "Movies",
         entries: [
@@ -261,11 +250,6 @@ const BrowserModal = ({ closeModal, section }: { closeModal?: () => void; sectio
                 )}
                 {!top && (
                     <>
-                        {home.extra === "shuffle" && (
-                            <DialogButton style={row} onClick={() => play("__all_music__")}>
-                                Shuffle all music
-                            </DialogButton>
-                        )}
                         {home.entries.map((e) => (
                             <DialogButton key={e.label} style={row} onClick={() => push(e.screen)}>
                                 {e.label}
@@ -532,7 +516,7 @@ export const JellyfinSection = () => {
         return (
             <PanelSection title="Jellyfin">
                 <PanelSectionRow>
-                    <ButtonItem layout="below" description="Play your music, movies and shows in the picture" onClick={showJellyfinSetup}>
+                    <ButtonItem layout="below" description="Play your movies and shows in the picture" onClick={showJellyfinSetup}>
                         Set up Jellyfin…
                     </ButtonItem>
                 </PanelSectionRow>
@@ -542,11 +526,6 @@ export const JellyfinSection = () => {
     return (
         <PanelSection title="Jellyfin">
             <NowPlaying />
-            <PanelSectionRow>
-                <ButtonItem layout="below" onClick={() => showJellyfinBrowser("music")}>
-                    Music…
-                </ButtonItem>
-            </PanelSectionRow>
             <PanelSectionRow>
                 <ButtonItem layout="below" onClick={() => showJellyfinBrowser("movies")}>
                     Movies…
