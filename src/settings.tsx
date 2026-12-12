@@ -7,7 +7,7 @@ import { showAddressModal, showSourcesModal } from "./modals";
 import { lastBounds, viewFunctions } from "./pip";
 import { JellyfinSection } from "./jellyfin";
 import { findSteamInput, showRemote } from "./remote";
-import { VERSION, checkForUpdate, installUpdate } from "./updates";
+import { ForgejoUpdatesSection } from "./forgejo";
 import { getState, setState, useStore } from "./store";
 import { MARGINS, POSITION_LABELS, POSITION_XY, Position, ViewMode, getScreen, hostOf, placeOf, spotAt } from "./util";
 
@@ -241,45 +241,6 @@ const Diagnostics = () => {
     );
 };
 
-const UpdateBanner = () => {
-    const { update } = useStore();
-    if (!update) return null;
-    return (
-        <PanelSection>
-            <PanelSectionRow>
-                <ButtonItem layout="below" onClick={() => installUpdate(update)}>
-                    ⬆ Update to {update.version}
-                </ButtonItem>
-            </PanelSectionRow>
-        </PanelSection>
-    );
-};
-
-const VersionRow = () => {
-    const [msg, setMsg] = useState("");
-    return (
-        <PanelSection>
-            <PanelSectionRow>
-                <ButtonItem
-                    layout="below"
-                    description={msg || `Version ${VERSION}`}
-                    onClick={async () => {
-                        setMsg("Checking…");
-                        try {
-                            const u = await checkForUpdate();
-                            setMsg(u ? `Version ${u.version} is available` : `Version ${VERSION} is the newest`);
-                        } catch (e: any) {
-                            setMsg(`Couldn't check: ${e?.message ?? e}`);
-                        }
-                    }}
-                >
-                    Check for updates
-                </ButtonItem>
-            </PanelSectionRow>
-        </PanelSection>
-    );
-};
-
 export const Settings = () => {
     const s = useStore();
     const open = s.viewMode !== ViewMode.Closed;
@@ -292,7 +253,6 @@ export const Settings = () => {
     if (!open) {
         return (
             <>
-            <UpdateBanner />
             <PanelSection>
                 <PanelSectionRow>
                     <ButtonItem layout="below" onClick={() => setState({ viewMode: ViewMode.Picture, visible: true })}>
@@ -307,7 +267,7 @@ export const Settings = () => {
                 </PanelSectionRow>
             </PanelSection>
             <JellyfinSection />
-            <VersionRow />
+            <ForgejoUpdatesSection />
             </>
         );
     }
@@ -316,7 +276,6 @@ export const Settings = () => {
 
     return (
         <>
-            <UpdateBanner />
             <PanelSection>
                 <PanelSectionRow>
                     <ButtonItem layout="below" onClick={showRemote}>
@@ -518,7 +477,7 @@ export const Settings = () => {
             </PanelSection>
 
             {s.showDiagnostics && <Diagnostics />}
-            <VersionRow />
+            <ForgejoUpdatesSection />
         </>
     );
 };

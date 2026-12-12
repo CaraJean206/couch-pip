@@ -1773,7 +1773,16 @@ def _is_steam_page(url: str) -> bool:
     return any(host == d or host.endswith("." + d) for d in STEAM_DOMAINS)
 
 
-class Plugin:
+# Forgejo update check (forgejo_update.py, shared by all the plugins).
+import importlib.util as _ilu
+_fu_spec = _ilu.spec_from_file_location(
+    "forgejo_update", os.path.join(os.path.dirname(os.path.abspath(__file__)), "forgejo_update.py"))
+forgejo_update = _ilu.module_from_spec(_fu_spec)
+_fu_spec.loader.exec_module(forgejo_update)
+ForgejoUpdates = forgejo_update.ForgejoUpdates
+
+
+class Plugin(ForgejoUpdates):
     session: CDPSession | None = None
     lock: asyncio.Lock | None = None
     opts: dict = {"autofill": True, "safe": False, "dark": "prefer", "opacity": 1.0,

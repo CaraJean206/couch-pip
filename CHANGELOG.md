@@ -3,6 +3,15 @@
 All versions of Couch PiP, newest first. Every version was tested on a Steam
 Machine before the next one was made.
 
+## 0.9.0: Updates from Forgejo
+
+- Updates now come from a Forgejo server instead of GitHub. The new
+  **Updates** section shows the version, an **Update** button when one is
+  ready, **Check for updates**, **Update automatically** and
+  **Forgejo server…** (address and owner, shared with the other plugins).
+- With **Update automatically** on, Decky's install prompt opens by itself
+  when a new version is found, but never while a game is running.
+
 ## 0.8.0: Watch together
 
 - **Watch together…** in the Jellyfin section uses Jellyfin's SyncPlay: start

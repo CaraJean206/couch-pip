@@ -50,7 +50,7 @@ var require_jsx_runtime = __commonJS({
 });
 
 // src/index.tsx
-var import_ui7 = __toESM(require_ui(), 1);
+var import_ui8 = __toESM(require_ui(), 1);
 
 // node_modules/react-icons/lib/iconBase.mjs
 var import_react2 = __toESM(require_react(), 1);
@@ -608,8 +608,8 @@ var PipOuter = () => {
 };
 
 // src/settings.tsx
-var import_ui6 = __toESM(require_ui(), 1);
-var import_react8 = __toESM(require_react(), 1);
+var import_ui7 = __toESM(require_ui(), 1);
+var import_react9 = __toESM(require_react(), 1);
 
 // src/modals.tsx
 var import_ui3 = __toESM(require_ui(), 1);
@@ -1496,7 +1496,7 @@ var PadReadout = () => {
   ] });
 };
 var RemoteModal = ({ closeModal }) => {
-  const [status, setStatus] = (0, import_react7.useState)("Connecting to the page\u2026");
+  const [status2, setStatus] = (0, import_react7.useState)("Connecting to the page\u2026");
   const busy = (0, import_react7.useRef)(false);
   const guideRef = (0, import_react7.useRef)(null);
   (0, import_react7.useEffect)(() => {
@@ -1610,7 +1610,7 @@ var RemoteModal = ({ closeModal }) => {
       onOptionsActionDescription: "Type",
       style: { height: "68vh", display: "flex", flexDirection: "column", justifyContent: "flex-end" },
       children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { ref: guideRef, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: 15, marginBottom: 6, color: "#dcdedf" }, children: status }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: 15, marginBottom: 6, color: "#dcdedf" }, children: status2 }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { display: "flex", flexWrap: "wrap", gap: "2px 14px", fontSize: 12, opacity: 0.75 }, children: GUIDE.map(([button, action]) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("b", { children: button }),
           " ",
@@ -1623,70 +1623,145 @@ var RemoteModal = ({ closeModal }) => {
 };
 var showRemote = () => (0, import_ui5.showModal)(/* @__PURE__ */ (0, import_jsx_runtime4.jsx)(RemoteModal, {}));
 
-// src/updates.ts
-var VERSION = true ? "0.8.0" : "0.0.0";
-var VERSION_URL = "https://raw.githubusercontent.com/CaraJean206/couch-pip/main/version.json";
-var isNewer = (a, b) => {
-  const pa = a.split(".").map((n) => parseInt(n, 10) || 0);
-  const pb = b.split(".").map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (d !== 0) return d > 0;
-  }
-  return false;
+// src/forgejo.tsx
+var import_ui6 = __toESM(require_ui(), 1);
+var import_react8 = __toESM(require_react(), 1);
+var import_jsx_runtime5 = __toESM(require_jsx_runtime(), 1);
+var checkCall = callable("forgejo_check");
+var getSettingsCall = callable("forgejo_get_settings");
+var setSettingsCall = callable(
+  "forgejo_set_settings"
+);
+var status = null;
+var checking = false;
+var listeners2 = /* @__PURE__ */ new Set();
+var emit = () => listeners2.forEach((l) => l());
+var useForgejo = () => {
+  const [, force] = (0, import_react8.useState)(0);
+  (0, import_react8.useEffect)(() => {
+    const l = () => force((n) => n + 1);
+    listeners2.add(l);
+    return () => {
+      listeners2.delete(l);
+    };
+  }, []);
+  return { status, checking };
 };
-var getJson = async (url) => {
+var checkForgejo = async () => {
+  checking = true;
+  emit();
   try {
-    const r = await fetch(url, { cache: "no-store" });
-    if (r.ok) return await r.json();
-  } catch {
+    status = await checkCall();
+  } catch (e) {
+    status = status ? { ...status, error: String(e) } : null;
+  } finally {
+    checking = false;
+    emit();
   }
-  if (fetchNoCors) {
-    const r = await fetchNoCors(url);
-    if (r.ok) return await r.json();
-  }
-  throw new Error("Couldn't reach GitHub");
+  return status;
 };
-var ZIP_PATTERN = /^https:\/\/raw\.githubusercontent\.com\/CaraJean206\/couch-pip\/[0-9a-f]{40}\/couch-pip\.zip$/;
-var isValidUpdate = (info) => !!info && typeof info.version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(info.version) && typeof info.zip === "string" && ZIP_PATTERN.test(info.zip) && typeof info.sha256 === "string" && /^[0-9a-f]{64}$/.test(info.sha256);
-var checkForUpdate = async () => {
-  const info = await getJson(`${VERSION_URL}?t=${Date.now()}`);
-  if (!isValidUpdate(info)) throw new Error("version.json failed validation");
-  const update = isNewer(info.version, VERSION) ? info : null;
-  setState({ update });
-  return update;
-};
-var installUpdate = (u) => {
-  const backend = window.DeckyBackend;
+var isValidUpdate = (u) => !!u && typeof u.version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(u.version) && typeof u.zip === "string" && /^https?:\/\//.test(u.zip) && typeof u.sha256 === "string" && /^[0-9a-f]{64}$/.test(u.sha256);
+var installForgejoUpdate = (name, u) => {
   if (!isValidUpdate(u)) return Promise.reject(new Error("invalid update"));
-  return backend.call("utilities/install_plugin", u.zip, PLUGIN_NAME, u.version, u.sha256, 2);
+  const backend = window.DeckyBackend;
+  return backend.call("utilities/install_plugin", u.zip, name, u.version, u.sha256, 2);
 };
-var startUpdateChecks = () => {
-  let notified = "";
+var inGame = () => {
+  try {
+    return !!import_ui6.Router.MainRunningApp;
+  } catch {
+    return false;
+  }
+};
+var startForgejoChecks = () => {
+  let toasted = "";
+  let prompted = "";
   const run = async () => {
-    try {
-      const u = await checkForUpdate();
-      if (u && notified !== u.version) {
-        notified = u.version;
-        toaster?.toast?.({
-          title: `${PLUGIN_NAME} ${u.version} is available`,
-          body: `Open ${PLUGIN_NAME} in the Quick Access Menu to update.`
-        });
-      }
-    } catch (e) {
-      console.warn(`${PLUGIN_NAME}: update check failed`, e);
+    const s = await checkForgejo();
+    const u = s?.update;
+    if (!s || !u) return;
+    if (s.auto && !inGame() && prompted !== u.version) {
+      prompted = u.version;
+      installForgejoUpdate(s.name, u).catch((e) => console.warn(`${s.name}: update failed`, e));
+    } else if (toasted !== u.version) {
+      toasted = u.version;
+      toaster.toast({
+        title: `${s.name} ${u.version} is available`,
+        body: `Open ${s.name} in the Quick Access Menu to update.`
+      });
     }
   };
   const first = setTimeout(run, 2e4);
-  const every = setInterval(run, 6 * 60 * 60 * 1e3);
+  const every = setInterval(run, 3 * 60 * 60 * 1e3);
   return () => {
     clearTimeout(first);
     clearInterval(every);
   };
 };
+var ServerModal = ({ closeModal, initial }) => {
+  const [url, setUrl] = (0, import_react8.useState)(initial.url);
+  const [owner, setOwner] = (0, import_react8.useState)(initial.owner);
+  const [error, setError] = (0, import_react8.useState)("");
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+    import_ui6.ConfirmModal,
+    {
+      strTitle: "Forgejo server",
+      strOKButtonText: "Save",
+      onCancel: closeModal,
+      onOK: async () => {
+        const r = await setSettingsCall(url, owner, initial.auto);
+        if (!r.ok) {
+          setError(r.error || "Couldn't save");
+          toaster.toast({ title: "Forgejo server not saved", body: r.error || "Couldn't save" });
+          return;
+        }
+        closeModal?.();
+        checkForgejo();
+      },
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { marginBottom: 8 }, children: "Shared by all your plugins. The repos need to be public on Forgejo." }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.TextField, { label: "Address", description: "e.g. http://192.168.1.10:3000", value: url, onChange: (e) => setUrl(e.target.value) }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.TextField, { label: "Owner", description: "Forgejo user or org that holds the plugin repos", value: owner, onChange: (e) => setOwner(e.target.value) }),
+        error && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { color: "#f38ba8", marginTop: 8 }, children: error })
+      ]
+    }
+  );
+};
+var openServerModal = async () => {
+  const initial = await getSettingsCall();
+  (0, import_ui6.showModal)(/* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ServerModal, { initial }));
+};
+var ForgejoUpdatesSection = () => {
+  const { status: s, checking: busy } = useForgejo();
+  (0, import_react8.useEffect)(() => {
+    if (!status) checkForgejo();
+  }, []);
+  const line = busy ? "Checking\u2026" : !s ? "" : s.error ? s.error : s.update ? `${s.update.version} is ready` : s.latest ? "Up to date" : "";
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.PanelSection, { title: "Updates", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.Field, { label: `Version ${s?.current ?? ""}`, description: line }) }),
+    s?.update && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.ButtonItem, { layout: "below", onClick: () => installForgejoUpdate(s.name, s.update), children: [
+      "\u2B06 Update to ",
+      s.update.version
+    ] }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.ButtonItem, { layout: "below", disabled: busy, onClick: () => checkForgejo(), children: "Check for updates" }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      import_ui6.ToggleField,
+      {
+        label: "Update automatically",
+        description: "Opens Decky's install prompt when a new version is found (not during a game)",
+        checked: s?.auto ?? true,
+        onChange: async (v) => {
+          await setSettingsCall(s?.url ?? "", s?.owner ?? "", v);
+          checkForgejo();
+        }
+      }
+    ) }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.ButtonItem, { layout: "below", onClick: openServerModal, children: "Forgejo server\u2026" }) })
+  ] });
+};
 
 // src/settings.tsx
-var import_jsx_runtime5 = __toESM(require_jsx_runtime(), 1);
+var import_jsx_runtime6 = __toESM(require_jsx_runtime(), 1);
 var nearestIndex = (list, v) => list.reduce((best, item, i) => Math.abs(item.value - v) < Math.abs(list[best].value - v) ? i : best, 0);
 var GRID = [
   [7 /* TopLeft */, 0 /* Top */, 1 /* TopRight */],
@@ -1697,13 +1772,13 @@ var PositionGrid = () => {
   const s = useStore();
   const [fx, fy] = placeOf(s);
   const current = spotAt(fx, fy);
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { width: "100%" }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { fontSize: 14, marginBottom: 6 }, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: { width: "100%" }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: { fontSize: 14, marginBottom: 6 }, children: [
       "Position: ",
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("b", { children: current !== null ? POSITION_LABELS[current] : "Custom" })
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("b", { children: current !== null ? POSITION_LABELS[current] : "Custom" })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      import_ui6.Focusable,
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      import_ui7.Focusable,
       {
         "flow-children": "grid",
         style: {
@@ -1716,8 +1791,8 @@ var PositionGrid = () => {
           border: "2px solid rgba(255,255,255,0.25)",
           background: "rgba(0,0,0,0.25)"
         },
-        children: GRID.flat().map((p) => /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-          import_ui6.DialogButton,
+        children: GRID.flat().map((p) => /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+          import_ui7.DialogButton,
           {
             onClick: () => setState({ position: p, posX: POSITION_XY[p][0], posY: POSITION_XY[p][1] }),
             style: {
@@ -1734,12 +1809,12 @@ var PositionGrid = () => {
         ))
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: 11, opacity: 0.6, marginTop: 4 }, children: "If the picture would be under this menu, it slides aside until you close the menu." })
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { fontSize: 11, opacity: 0.6, marginTop: 4 }, children: "If the picture would be under this menu, it slides aside until you close the menu." })
   ] });
 };
 var iconButton = { minWidth: 0, padding: "10px 0", flex: 1, display: "flex", justifyContent: "center" };
 var MediaRow = () => {
-  const [msg, setMsg] = (0, import_react8.useState)("");
+  const [msg, setMsg] = (0, import_react9.useState)("");
   const act = async (action, amount = 0) => {
     const r = await withPage(
       getState().url,
@@ -1747,25 +1822,25 @@ var MediaRow = () => {
     );
     setMsg(r.ok ? String(r.result ?? "") : r.error ?? "");
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.Focusable, { style: { display: "flex", gap: 6 }, "flow-children": "horizontal", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.DialogButton, { style: iconButton, onClick: () => act("seek", -10), children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(FaBackward, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.DialogButton, { style: iconButton, onClick: () => act("toggle"), children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(FaPlay, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.DialogButton, { style: iconButton, onClick: () => act("seek", 10), children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(FaForward, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.DialogButton, { style: iconButton, onClick: () => act("volume", -0.1), children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(FaVolumeDown, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.DialogButton, { style: iconButton, onClick: () => act("volume", 0.1), children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(FaVolumeUp, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.DialogButton, { style: iconButton, onClick: () => act("fill"), children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(FaExpand, {}) })
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.Focusable, { style: { display: "flex", gap: 6 }, "flow-children": "horizontal", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.DialogButton, { style: iconButton, onClick: () => act("seek", -10), children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaBackward, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.DialogButton, { style: iconButton, onClick: () => act("toggle"), children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaPlay, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.DialogButton, { style: iconButton, onClick: () => act("seek", 10), children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaForward, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.DialogButton, { style: iconButton, onClick: () => act("volume", -0.1), children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaVolumeDown, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.DialogButton, { style: iconButton, onClick: () => act("volume", 0.1), children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaVolumeUp, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.DialogButton, { style: iconButton, onClick: () => act("fill"), children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaExpand, {}) })
     ] }) }),
-    msg && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: 12, opacity: 0.7, padding: "0 4px" }, children: msg }) })
+    msg && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { fontSize: 12, opacity: 0.7, padding: "0 4px" }, children: msg }) })
   ] });
 };
 var Diagnostics = () => {
   const s = useStore();
-  const [targets, setTargets] = (0, import_react8.useState)("");
-  const [shot, setShot] = (0, import_react8.useState)("");
+  const [targets, setTargets] = (0, import_react9.useState)("");
+  const [shot, setShot] = (0, import_react9.useState)("");
   const screen = getScreen();
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.PanelSection, { title: "Diagnostics", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { fontSize: 12, lineHeight: 1.5, wordBreak: "break-all" }, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { title: "Diagnostics", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: { fontSize: 12, lineHeight: 1.5, wordBreak: "break-all" }, children: [
       "Screen: ",
       screen.width,
       "\xD7",
@@ -1773,15 +1848,15 @@ var Diagnostics = () => {
       " CSS px, scale ",
       screen.dpr,
       screen.detected ? "" : " (not detected, using Steam Deck size)",
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("br", {}),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("br", {}),
       "PiP bounds: ",
       lastBounds ? `${lastBounds.x},${lastBounds.y} ${lastBounds.width}\xD7${lastBounds.height}` : "none",
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("br", {}),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("br", {}),
       "Page: ",
       s.url
     ] }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      import_ui6.ToggleField,
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      import_ui7.ToggleField,
       {
         label: "Use device pixels",
         description: "Turn on if the picture is the wrong size or in the wrong place.",
@@ -1789,8 +1864,8 @@ var Diagnostics = () => {
         onChange: (v) => setState({ useDevicePixels: v })
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      import_ui6.ButtonItem,
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      import_ui7.ButtonItem,
       {
         layout: "below",
         onClick: async () => {
@@ -1803,8 +1878,8 @@ var Diagnostics = () => {
         children: "List browser pages"
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      import_ui6.ButtonItem,
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      import_ui7.ButtonItem,
       {
         layout: "below",
         onClick: async () => {
@@ -1814,8 +1889,8 @@ var Diagnostics = () => {
         children: "Check video fill"
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      import_ui6.ButtonItem,
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      import_ui7.ButtonItem,
       {
         layout: "below",
         description: "Shows what the browser itself is drawing in the picture",
@@ -1831,9 +1906,9 @@ var Diagnostics = () => {
         children: "Snapshot page"
       }
     ) }),
-    shot && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("img", { src: shot, style: { width: "100%", border: "1px solid rgba(255,255,255,0.3)" } }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      import_ui6.ButtonItem,
+    shot && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("img", { src: shot, style: { width: "100%", border: "1px solid rgba(255,255,255,0.3)" } }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      import_ui7.ButtonItem,
       {
         layout: "below",
         description: "Can Steam's browser play paid streaming services?",
@@ -1845,9 +1920,9 @@ var Diagnostics = () => {
         children: "Check video protection (DRM)"
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.ButtonItem, { layout: "below", onClick: () => setTargets(viewFunctions()), children: "Browser view functions" }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      import_ui6.ButtonItem,
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.ButtonItem, { layout: "below", onClick: () => setTargets(viewFunctions()), children: "Browser view functions" }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      import_ui7.ButtonItem,
       {
         layout: "below",
         onClick: () => {
@@ -1864,8 +1939,8 @@ var Diagnostics = () => {
         children: "Steam input functions"
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      import_ui6.ButtonItem,
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      import_ui7.ButtonItem,
       {
         layout: "below",
         onClick: async () => {
@@ -1882,8 +1957,8 @@ hidraw: ${hid || "none"}`);
         children: "Controller devices"
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      import_ui6.ToggleField,
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      import_ui7.ToggleField,
       {
         label: "Safe mode",
         description: "Don't change the page at all (no scrollbar hiding, fill or mouse). Reloads the page.",
@@ -1891,69 +1966,39 @@ hidraw: ${hid || "none"}`);
         onChange: (v) => setState({ safe: v })
       }
     ) }),
-    targets && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: 11, whiteSpace: "pre-wrap", wordBreak: "break-all", opacity: 0.8 }, children: targets }) })
+    targets && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { fontSize: 11, whiteSpace: "pre-wrap", wordBreak: "break-all", opacity: 0.8 }, children: targets }) })
   ] });
-};
-var UpdateBanner = () => {
-  const { update } = useStore();
-  if (!update) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSection, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.ButtonItem, { layout: "below", onClick: () => installUpdate(update), children: [
-    "\u2B06 Update to ",
-    update.version
-  ] }) }) });
-};
-var VersionRow = () => {
-  const [msg, setMsg] = (0, import_react8.useState)("");
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSection, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-    import_ui6.ButtonItem,
-    {
-      layout: "below",
-      description: msg || `Version ${VERSION}`,
-      onClick: async () => {
-        setMsg("Checking\u2026");
-        try {
-          const u = await checkForUpdate();
-          setMsg(u ? `Version ${u.version} is available` : `Version ${VERSION} is the newest`);
-        } catch (e) {
-          setMsg(`Couldn't check: ${e?.message ?? e}`);
-        }
-      },
-      children: "Check for updates"
-    }
-  ) }) });
 };
 var Settings = () => {
   const s = useStore();
   const open = s.viewMode !== 3 /* Closed */;
-  (0, import_react8.useEffect)(() => {
+  (0, import_react9.useEffect)(() => {
     setState({ visible: true });
   }, []);
   if (!open) {
-    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(UpdateBanner, {}),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.PanelSection, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.ButtonItem, { layout: "below", onClick: () => setState({ viewMode: 2 /* Picture */, visible: true }), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(FaTv, { style: { marginRight: 8 } }),
+    return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.ButtonItem, { layout: "below", onClick: () => setState({ viewMode: 2 /* Picture */, visible: true }), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaTv, { style: { marginRight: 8 } }),
           "Open ",
           hostOf(s.url)
         ] }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.ButtonItem, { layout: "below", onClick: showSourcesModal, children: "Choose what to watch\u2026" }) })
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.ButtonItem, { layout: "below", onClick: showSourcesModal, children: "Choose what to watch\u2026" }) })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(JellyfinSection, {}),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(VersionRow, {})
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(JellyfinSection, {}),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ForgejoUpdatesSection, {})
     ] });
   }
   const marginIndex = nearestIndex(MARGINS, s.margin);
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(UpdateBanner, {}),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.PanelSection, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.ButtonItem, { layout: "below", onClick: showRemote, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(FaGamepad, { style: { marginRight: 8 } }),
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.ButtonItem, { layout: "below", onClick: showRemote, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaGamepad, { style: { marginRight: 8 } }),
         "Control page with controller"
       ] }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(MediaRow, {}),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
-        import_ui6.ButtonItem,
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(MediaRow, {}),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
+        import_ui7.ButtonItem,
         {
           layout: "below",
           onClick: () => {
@@ -1961,15 +2006,15 @@ var Settings = () => {
             setState({ viewMode: 3 /* Closed */ });
           },
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(FaTimes, { style: { marginRight: 8 } }),
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaTimes, { style: { marginRight: 8 } }),
             "Close picture"
           ]
         }
       ) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.ButtonItem, { layout: "below", label: "Watching", description: hostOf(s.url), onClick: showSourcesModal, children: "Change\u2026" }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.ButtonItem, { layout: "below", onClick: showAddressModal, children: "Go to address\u2026" }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-        import_ui6.ToggleField,
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.ButtonItem, { layout: "below", label: "Watching", description: hostOf(s.url), onClick: showSourcesModal, children: "Change\u2026" }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.ButtonItem, { layout: "below", onClick: showAddressModal, children: "Go to address\u2026" }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        import_ui7.ToggleField,
         {
           label: "Large",
           description: "Fill most of the screen",
@@ -1977,8 +2022,8 @@ var Settings = () => {
           onChange: (v) => setState({ viewMode: v ? 1 /* Expand */ : 2 /* Picture */ })
         }
       ) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-        import_ui6.ToggleField,
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        import_ui7.ToggleField,
         {
           label: "Fill window when a video plays",
           description: "Hides the rest of the website. Press Menu in the remote to switch back.",
@@ -1987,10 +2032,10 @@ var Settings = () => {
         }
       ) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(JellyfinSection, {}),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.PanelSection, { title: "Look", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-        import_ui6.ToggleField,
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(JellyfinSection, {}),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { title: "Look", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        import_ui7.ToggleField,
         {
           label: "Dark mode",
           description: "Sites with a dark theme use it, like YouTube",
@@ -1998,8 +2043,8 @@ var Settings = () => {
           onChange: (v) => setState({ dark: v ? "prefer" : "off" })
         }
       ) }),
-      s.dark !== "off" && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-        import_ui6.ToggleField,
+      s.dark !== "off" && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        import_ui7.ToggleField,
         {
           label: "Force dark on every site",
           description: "Also darkens sites without a dark theme. Some may look odd.",
@@ -2007,8 +2052,8 @@ var Settings = () => {
           onChange: (v) => setState({ dark: v ? "force" : "prefer" })
         }
       ) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-        import_ui6.SliderField,
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        import_ui7.SliderField,
         {
           label: "Transparency",
           description: "See your game through the picture. 0% = solid",
@@ -2023,9 +2068,9 @@ var Settings = () => {
         }
       ) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.PanelSection, { title: "Music visualizer", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-        import_ui6.ToggleField,
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { title: "Music visualizer", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        import_ui7.ToggleField,
         {
           label: "Music visualizer",
           description: s.safe ? "Turn off Safe mode to use it" : "Bars that move with the music, for Jellyfin, YouTube and other sites",
@@ -2034,9 +2079,9 @@ var Settings = () => {
           onChange: (v) => setState({ viz: v })
         }
       ) }),
-      s.viz && !s.safe && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-          import_ui6.ToggleField,
+      s.viz && !s.safe && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+          import_ui7.ToggleField,
           {
             label: "Music player",
             description: "Hide the website and show a slim see-through player with the bars along the bottom. Turn off to use the remote.",
@@ -2044,8 +2089,8 @@ var Settings = () => {
             onChange: (v) => setState({ vizOnly: v })
           }
         ) }),
-        !s.vizOnly && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-          import_ui6.SliderField,
+        !s.vizOnly && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+          import_ui7.SliderField,
           {
             label: "Visualizer height",
             description: "Share of the picture's height",
@@ -2061,10 +2106,10 @@ var Settings = () => {
         ) })
       ] })
     ] }),
-    s.viewMode === 2 /* Picture */ && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.PanelSection, { title: "Picture", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(PositionGrid, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-        import_ui6.SliderField,
+    s.viewMode === 2 /* Picture */ && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { title: "Picture", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(PositionGrid, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        import_ui7.SliderField,
         {
           label: "Size",
           description: "Width of the picture as a share of the screen",
@@ -2078,8 +2123,8 @@ var Settings = () => {
           onChange: (v) => setState({ size: v / 100 })
         }
       ) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-        import_ui6.SliderField,
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        import_ui7.SliderField,
         {
           label: "Edge spacing",
           value: marginIndex,
@@ -2092,8 +2137,8 @@ var Settings = () => {
           onChange: (i) => setState({ margin: MARGINS[i].value })
         }
       ) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-        import_ui6.SliderField,
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        import_ui7.SliderField,
         {
           label: "Left \u2194 right",
           description: "0% = left edge, 100% = right edge",
@@ -2106,8 +2151,8 @@ var Settings = () => {
           onChange: (v) => setState({ posX: v / 100, posY: placeOf(getState())[1] })
         }
       ) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-        import_ui6.SliderField,
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        import_ui7.SliderField,
         {
           label: "Up \u2195 down",
           description: "0% = top edge, 100% = bottom edge",
@@ -2121,30 +2166,30 @@ var Settings = () => {
         }
       ) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSection, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      import_ui6.ToggleField,
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSection, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      import_ui7.ToggleField,
       {
         label: "Show diagnostics",
         checked: s.showDiagnostics,
         onChange: (v) => setState({ showDiagnostics: v })
       }
     ) }) }),
-    s.showDiagnostics && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Diagnostics, {}),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(VersionRow, {})
+    s.showDiagnostics && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Diagnostics, {}),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ForgejoUpdatesSection, {})
   ] });
 };
 
 // src/index.tsx
-var import_jsx_runtime6 = __toESM(require_jsx_runtime(), 1);
+var import_jsx_runtime7 = __toESM(require_jsx_runtime(), 1);
 var index_default = definePlugin(() => {
   setState({ viewMode: 3 /* Closed */, visible: true });
   routerHook.addGlobalComponent("CouchPiP", PipOuter);
-  const stopUpdates = startUpdateChecks();
+  const stopUpdates = startForgejoChecks();
   return {
     name: PLUGIN_NAME,
-    titleView: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { className: import_ui7.staticClasses.Title, children: PLUGIN_NAME }),
-    icon: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaTv, {}),
-    content: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Settings, {}),
+    titleView: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: import_ui8.staticClasses.Title, children: PLUGIN_NAME }),
+    icon: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(FaTv, {}),
+    content: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Settings, {}),
     onDismount() {
       routerHook.removeGlobalComponent("CouchPiP");
       stopUpdates();

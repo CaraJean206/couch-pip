@@ -28,10 +28,9 @@ how to check it yourself.
 
 - **Websites you choose to open** in the picture. Only `http` and `https`
   addresses are allowed; local files and other schemes are refused.
-- **Update checks:** about 20 seconds after Steam starts and every 6 hours,
-  the plugin reads `version.json` from this GitHub repository. Nothing about
-  you or your device is sent, though like any web request GitHub sees your IP
-  address.
+- **Update checks:** about 20 seconds after Steam starts and every 3 hours,
+  the backend asks the Forgejo server set under **Updates** for the newest
+  version. Nothing about you or your device is sent.
 - **Your Jellyfin server**, only if you set it up: the backend signs in and
   reads your library, and the picture plays from the server. It talks only to
   the address you entered. **Watch together** keeps one live connection to
@@ -41,12 +40,12 @@ how to check it yourself.
 
 ## Updates
 
-Updates are only accepted if `version.json`:
-
-- points to `couch-pip.zip` in **this repository**, pinned to an exact commit
-  (not a branch that could change), and
-- includes the file's SHA-256 fingerprint. Decky Loader checks it before
-  installing and refuses a mismatched file.
+The backend reads the newest version from the Forgejo server you set: the
+latest release with a zip, or else `package.json` and `release/couch-pip.zip`
+from the newest commit on main, both pinned to that exact commit. Before
+offering it, the backend downloads the zip and checks that it is a Couch PiP
+zip with the version Forgejo announced, then passes its SHA-256 fingerprint to
+Decky Loader, which refuses a mismatched file.
 
 Every update also goes through Decky's normal install prompt, so nothing
 installs without you pressing **Update**.
