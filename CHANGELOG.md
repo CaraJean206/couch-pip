@@ -3,6 +3,16 @@
 All versions of Couch PiP, newest first. Every version was tested on a Steam
 Machine before the next one was made.
 
+## 0.9.3: Jellyfin volume and boost
+
+- The volume buttons (in the picture's controls and the remote's L2 / R2) now
+  work on Jellyfin movies and shows.
+- The Jellyfin section's now-playing card has its own volume buttons and shows
+  the level.
+- Volume can go past 100%, up to 300%, for quiet movies (Jellyfin's stereo
+  mixes of 5.1 sound are often low). Peaks are caught so loud scenes don't
+  crackle. The level is remembered between plays.
+
 ## 0.9.2: The picture shows over games again
 
 - Fixed the picture only showing while the Quick Access Menu was open (the

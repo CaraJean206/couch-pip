@@ -335,6 +335,7 @@ JS_MEDIA = r"""
   const J = window.__cpip_jf;
   if (J && J.sync && J.sync.group && action === 'toggle') return J.sync.toggle();
   if (J && J.sync && J.sync.group && action === 'seek') return J.sync.seek(amount);
+  if (J && J.cur && action === 'volume') return J.changeVolume(amount);
   const vids = [...document.querySelectorAll('video')]
     .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight);
   let v = vids.find(v => v.readyState > 0) || vids[0];
@@ -806,11 +807,77 @@ JS_JF = r"""
       'z-index:2147483640;visibility:visible !important;display:none';
     m.addEventListener('ended', () => { report('Stopped'); if (J.sync.group) J.sync.ended(); else J.next(true); });
     m.addEventListener('error', () => fail('This file could not be played'));
-    m.addEventListener('playing', () => { J.errors = 0; J.error = ''; });
+    m.addEventListener('playing', () => { J.errors = 0; J.error = ''; applyVolume(); });
     document.documentElement.appendChild(m);
+    setTimeout(applyVolume, 0);
     return m;
   };
   const media = () => J.cur ? el(J.cur.kind) : null;
+
+  // Volume, up to 300%. Jellyfin's stereo mixes of movies (5.1 folded down to
+  // two speakers) are often quiet, and a page can't go past 100% on its own,
+  // so above that the sound goes through a gain stage (the files come from
+  // this same server, so the browser lets the page do this). Kept between
+  // plays and restarts.
+  const MAX_VOL = 3;
+  const audio = { ctx: null, gain: null, nodes: new Map() };
+  J.vol = (() => {
+    const v = parseFloat(localStorage.getItem('cpip_jf_volume'));
+    return isFinite(v) ? Math.min(MAX_VOL, Math.max(0, v)) : 1;
+  })();
+  const graph = () => {
+    if (!audio.ctx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      audio.ctx = new C();
+      audio.gain = audio.ctx.createGain();
+      // Catch peaks so boosted sound doesn't crackle.
+      const limit = audio.ctx.createDynamicsCompressor();
+      limit.threshold.value = -3; limit.knee.value = 3; limit.ratio.value = 20;
+      limit.attack.value = 0.003; limit.release.value = 0.25;
+      audio.gain.connect(limit);
+      limit.connect(audio.ctx.destination);
+    }
+    if (audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {});
+    return audio.ctx;
+  };
+  const applyVolume = () => {
+    const level = J.vol;
+    for (const id of ['__cpip_jf_audio', '__cpip_jf_video']) {
+      const m = document.getElementById(id);
+      if (!m) continue;
+      if (level > 1 && !audio.nodes.has(m) && graph()) {
+        try {
+          const src = audio.ctx.createMediaElementSource(m);
+          src.connect(audio.gain);
+          audio.nodes.set(m, src);
+        } catch (e) {}
+      }
+      const routed = audio.nodes.has(m);
+      m.muted = false;
+      const elVol = Math.min(1, level);
+      if (Math.abs(m.volume - elVol) > 0.004) m.volume = elVol;
+      if (routed) graph();
+    }
+    if (audio.gain) audio.gain.gain.value = Math.max(1, level);
+    // The page helper keeps the element's level steady against site resets.
+    if (window.__cpip && window.__cpip.opts) window.__cpip.opts.volume = Math.min(1, level);
+  };
+  J.setVolume = (level) => {
+    J.vol = Math.min(MAX_VOL, Math.max(0, Math.round(level * 100) / 100));
+    try { localStorage.setItem('cpip_jf_volume', String(J.vol)); } catch (e) {}
+    applyVolume();
+    return 'Volume ' + Math.round(J.vol * 100) + '%';
+  };
+  J.changeVolume = (amount) => {
+    const up = amount > 0;
+    // 10% steps up to 100%, then 25% steps for the boost.
+    const step = (up ? J.vol >= 0.999 : J.vol > 1.001) ? 0.25 : 0.1;
+    const next = J.vol + (up ? step : -step);
+    return J.setVolume(Math.round(next * 20) / 20);
+  };
+  J.volUp = () => J.changeVolume(1);
+  J.volDown = () => J.changeVolume(-1);
 
   const look = (kind) => {
     let s = document.getElementById('__cpip_jf_look');
@@ -957,7 +1024,8 @@ JS_JF = r"""
     const t = J.cur, m = media();
     return t ? { kind: t.kind, title: t.title, sub: t.artist || t.sub || '', playing: !!(m && !m.paused),
       pos: m ? m.currentTime : 0, dur: m && isFinite(m.duration) ? m.duration : (t.runtime || 0),
-      index: J.index, count: J.queue.length, error: J.error, together: J.sync.info() } : { kind: null, error: J.error, together: J.sync.info() };
+      index: J.index, count: J.queue.length, error: J.error, together: J.sync.info(), volume: Math.round(J.vol * 100) }
+      : { kind: null, error: J.error, together: J.sync.info() };
   };
   // ---- Watch together (Jellyfin SyncPlay) --------------------------------
   // Everyone in a group plays the same thing at the same moment. Anyone can
@@ -1772,7 +1840,7 @@ class Plugin(ForgejoUpdates):
         return {"ok": True, "result": res.get("result", {}).get("value")}
 
     async def jf_control(self, action: str):
-        if action not in ("toggle", "next", "prev", "stop", "status"):
+        if action not in ("toggle", "next", "prev", "stop", "status", "volUp", "volDown"):
             return {"ok": False, "error": "Unknown action"}
         expr = (f"window.__cpip_jf ? Promise.resolve(window.__cpip_jf.{action}()) : null")
         try:

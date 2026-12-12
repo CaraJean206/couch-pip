@@ -12,7 +12,7 @@ import {
     showModal,
 } from "@decky/ui";
 import { useEffect, useState } from "react";
-import { FaPause, FaPlay, FaStepBackward, FaStepForward, FaStop, FaUserFriends } from "react-icons/fa";
+import { FaPause, FaPlay, FaStepBackward, FaStepForward, FaStop, FaUserFriends, FaVolumeDown, FaVolumeUp } from "react-icons/fa";
 
 import * as backend from "./backend";
 import { JfGroup, JfItem, JfNow, JfStatus, JfTogether } from "./backend";
@@ -461,8 +461,12 @@ const NowPlaying = () => {
     }, []);
     const together = now?.together?.group ? now.together : null;
     if (!now || (!now.kind && !now.error && !together)) return null;
-    const act = async (a: "toggle" | "next" | "prev" | "stop") => {
-        await backend.jfControl(a);
+    const act = async (a: "toggle" | "next" | "prev" | "stop" | "volUp" | "volDown") => {
+        const done = await backend.jfControl(a);
+        // Keep the picture's saved level in step (it tops out at 100%; the
+        // Jellyfin player keeps its own boost above that).
+        const m = done.ok && typeof done.result === "string" ? /Volume (\d+)%/.exec(done.result) : null;
+        if (m) setState({ volume: Math.min(1, Number(m[1]) / 100) });
         const r = await backend.jfControl("status");
         setNow(r.ok && r.result ? r.result : null);
     };
@@ -497,6 +501,17 @@ const NowPlaying = () => {
                         <DialogButton style={btn} onClick={() => act("toggle")}>{now.playing ? <FaPause /> : <FaPlay />}</DialogButton>
                         <DialogButton style={btn} onClick={() => act("next")}><FaStepForward /></DialogButton>
                         <DialogButton style={btn} onClick={() => act("stop")}><FaStop /></DialogButton>
+                    </Focusable>
+                </PanelSectionRow>
+            )}
+            {now.kind && (
+                <PanelSectionRow>
+                    <Focusable style={{ display: "flex", gap: 6, alignItems: "center" }} flow-children="horizontal">
+                        <DialogButton style={btn} onClick={() => act("volDown")}><FaVolumeDown /></DialogButton>
+                        <div style={{ flex: 1, textAlign: "center", fontSize: 13, color: (now.volume ?? 100) > 100 ? "#cba6f7" : undefined }}>
+                            {now.volume ?? 100}%{(now.volume ?? 100) > 100 ? " boost" : ""}
+                        </div>
+                        <DialogButton style={btn} onClick={() => act("volUp")}><FaVolumeUp /></DialogButton>
                     </Focusable>
                 </PanelSectionRow>
             )}
