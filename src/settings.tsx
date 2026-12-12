@@ -4,7 +4,7 @@ import { FaBackward, FaExpand, FaForward, FaGamepad, FaPlay, FaTimes, FaTv, FaVo
 
 import * as backend from "./backend";
 import { showAddressModal, showSourcesModal } from "./modals";
-import { lastBounds, viewFunctions } from "./pip";
+import { compositionMethod, lastBounds, viewFunctions } from "./pip";
 import { JellyfinSection } from "./jellyfin";
 import { findSteamInput, showRemote } from "./remote";
 import { ForgejoUpdatesSection } from "./forgejo";
@@ -111,6 +111,8 @@ const Diagnostics = () => {
                     {screen.detected ? "" : " (not detected, using Steam Deck size)"}
                     <br />
                     PiP bounds: {lastBounds ? `${lastBounds.x},${lastBounds.y} ${lastBounds.width}×${lastBounds.height}` : "none"}
+                    <br />
+                    Over games: {compositionMethod}
                     <br />
                     Page: {s.url}
                 </div>
