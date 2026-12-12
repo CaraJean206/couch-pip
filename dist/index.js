@@ -408,7 +408,7 @@ var withPage = async (url, action) => {
 var changeVolume = async (amount) => {
   const r = await media("volume", amount);
   const m = r.ok && typeof r.result === "string" ? /Volume (\d+)%/.exec(r.result) : null;
-  if (m) setState({ volume: Number(m[1]) / 100 });
+  if (m) setState({ volume: Math.min(1, Number(m[1]) / 100) });
   return r;
 };
 var jfStatus = callable("jf_status");
@@ -1191,7 +1191,9 @@ var NowPlaying = () => {
   const together = now?.together?.group ? now.together : null;
   if (!now || !now.kind && !now.error && !together) return null;
   const act = async (a) => {
-    await jfControl(a);
+    const done = await jfControl(a);
+    const m = done.ok && typeof done.result === "string" ? /Volume (\d+)%/.exec(done.result) : null;
+    if (m) setState({ volume: Math.min(1, Number(m[1]) / 100) });
     const r = await jfControl("status");
     setNow(r.ok && r.result ? r.result : null);
   };
@@ -1220,6 +1222,15 @@ var NowPlaying = () => {
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: btn, onClick: () => act("toggle"), children: now.playing ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaPause, {}) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaPlay, {}) }),
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: btn, onClick: () => act("next"), children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaStepForward, {}) }),
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: btn, onClick: () => act("stop"), children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaStop, {}) })
+    ] }) }),
+    now.kind && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.Focusable, { style: { display: "flex", gap: 6, alignItems: "center" }, "flow-children": "horizontal", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: btn, onClick: () => act("volDown"), children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaVolumeDown, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { flex: 1, textAlign: "center", fontSize: 13, color: (now.volume ?? 100) > 100 ? "#cba6f7" : void 0 }, children: [
+        now.volume ?? 100,
+        "%",
+        (now.volume ?? 100) > 100 ? " boost" : ""
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: btn, onClick: () => act("volUp"), children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaVolumeUp, {}) })
     ] }) }),
     now.error && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 12, opacity: 0.75, padding: "0 4px" }, children: now.error }) })
   ] });

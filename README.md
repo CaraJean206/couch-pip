@@ -38,7 +38,8 @@ see [Credits](#credits).
   dark on every site. A transparency slider lets your game show through.
 - **Jellyfin built in.** Sign in once, then pick movies and TV shows in the
   panel. They play as normal video, resume where you stopped, and Jellyfin
-  remembers what you watched. For music, use the sister plugin Couch Tunes.
+  remembers what you watched. Volume goes up to 300% for quiet movies. For
+  music, use the sister plugin Couch Tunes.
 - **Watch together.** Start or join a Jellyfin SyncPlay group and watch in
   sync with a friend on their own Jellyfin app. Either of you can pause, skip
   or pick what's next.
