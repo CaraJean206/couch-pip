@@ -491,6 +491,11 @@ const NowPlaying = () => {
                             {time(now.pos ?? 0)} / {time(now.dur ?? 0)}
                             {(now.count ?? 0) > 1 ? ` · ${(now.index ?? 0) + 1} of ${now.count}` : ""}
                         </div>
+                        {now.told && (
+                            <div style={{ fontSize: 11, opacity: now.told.endsWith("OK") ? 0.5 : 0.9, color: now.told.endsWith("OK") ? undefined : "#f38ba8" }}>
+                                Told Jellyfin: {now.told}
+                            </div>
+                        )}
                     </div>
                 </PanelSectionRow>
             )}

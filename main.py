@@ -776,7 +776,7 @@ JS_JF = r"""
   const api = (path, opts = {}) => fetch(location.origin + path, Object.assign({}, opts, {
     headers: Object.assign({ Authorization: auth(), 'Content-Type': 'application/json' }, opts.headers || {}),
   }));
-  const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body), keepalive: true }).catch(() => {});
+  const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) }).catch(() => {});
 
   // What Steam's browser can play as it is. Anything else the server converts
   // (HLS, H.264 + AAC), which plays through hls.js.
@@ -894,12 +894,24 @@ JS_JF = r"""
   };
 
   const ticks = (s) => Math.max(0, Math.round((s || 0) * 1e7));
-  const report = (what) => {
+  // Tell the server what's playing: play counts, "last played", resume points
+  // and its Now Playing list all come from these. The last answer shows in
+  // the panel, so a server that refuses them is easy to spot.
+  J.told = '';
+  const report = (what, leaving) => {
     const t = J.cur, m = media();
-    if (!t || !m) return;
+    if (!t || !m || t.stopped) return;
+    if (what === 'Stopped') t.stopped = true;
+    else if (what === 'Start') t.started = true;
+    else if (!t.started) return;
     const body = { ItemId: t.id, MediaSourceId: t.sourceId || t.id, PlaySessionId: t.session || '',
       PositionTicks: ticks(m.currentTime), IsPaused: m.paused, CanSeek: true, PlayMethod: t.method || 'DirectPlay' };
-    post('/Sessions/Playing' + (what === 'Start' ? '' : '/' + what), body);
+    // keepalive lets the last report out while the page is closing; only
+    // then, since browsers cap how many such requests can be in flight.
+    api('/Sessions/Playing' + (what === 'Start' ? '' : '/' + what),
+      { method: 'POST', body: JSON.stringify(body), keepalive: !!leaving })
+      .then((r) => { J.told = what + (r.ok ? ': OK' : ': error ' + r.status); })
+      .catch((e) => { J.told = what + ': ' + ((e && e.message) || 'failed'); });
   };
 
   const fail = (msg) => {
@@ -1024,8 +1036,8 @@ JS_JF = r"""
     const t = J.cur, m = media();
     return t ? { kind: t.kind, title: t.title, sub: t.artist || t.sub || '', playing: !!(m && !m.paused),
       pos: m ? m.currentTime : 0, dur: m && isFinite(m.duration) ? m.duration : (t.runtime || 0),
-      index: J.index, count: J.queue.length, error: J.error, together: J.sync.info(), volume: Math.round(J.vol * 100) }
-      : { kind: null, error: J.error, together: J.sync.info() };
+      index: J.index, count: J.queue.length, error: J.error, together: J.sync.info(), volume: Math.round(J.vol * 100), told: J.told }
+      : { kind: null, error: J.error, together: J.sync.info(), told: J.told };
   };
   // ---- Watch together (Jellyfin SyncPlay) --------------------------------
   // Everyone in a group plays the same thing at the same moment. Anyone can
@@ -1224,7 +1236,7 @@ JS_JF = r"""
   S.ended = () => { if (S.playlistItemId) sp('NextItem', { PlaylistItemId: S.playlistItemId }).catch(() => {}); };
 
   J.timer = setInterval(() => { const m = media(); if (m && !m.paused) report('Progress'); }, 10000);
-  window.addEventListener('pagehide', () => report('Stopped'));
+  window.addEventListener('pagehide', () => report('Stopped', true));
   return 'ready';
 })()
 """

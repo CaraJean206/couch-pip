@@ -65,7 +65,7 @@ export interface JfItem {
     id: string; name: string; type: string; sub: string; runtime: number; resume: number; played: boolean;
     seriesId?: string; seasonId?: string; albumId?: string; artist: string; album: string;
 }
-export interface JfNow { kind: "audio" | "video" | null; title?: string; sub?: string; playing?: boolean; pos?: number; dur?: number; index?: number; count?: number; error?: string; together?: JfTogether; volume?: number }
+export interface JfNow { kind: "audio" | "video" | null; title?: string; sub?: string; playing?: boolean; pos?: number; dur?: number; index?: number; count?: number; error?: string; together?: JfTogether; volume?: number; told?: string }
 
 export const jfStatus = callable<[], JfStatus>("jf_status");
 export const jfLogin = callable<[server: string, username: string, password: string], JfStatus>("jf_login");

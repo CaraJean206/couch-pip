@@ -1215,6 +1215,10 @@ var NowPlaying = () => {
         " / ",
         time(now.dur ?? 0),
         (now.count ?? 0) > 1 ? ` \xB7 ${(now.index ?? 0) + 1} of ${now.count}` : ""
+      ] }),
+      now.told && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 11, opacity: now.told.endsWith("OK") ? 0.5 : 0.9, color: now.told.endsWith("OK") ? void 0 : "#f38ba8" }, children: [
+        "Told Jellyfin: ",
+        now.told
       ] })
     ] }) }),
     now.kind && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.Focusable, { style: { display: "flex", gap: 6 }, "flow-children": "horizontal", children: [

@@ -3,6 +3,14 @@
 All versions of Couch PiP, newest first. Every version was tested on a Steam
 Machine before the next one was made.
 
+## 0.9.4: Jellyfin play reporting you can see
+
+- The Jellyfin now-playing card shows **Told Jellyfin:** with the server's last
+  answer to what's playing, in red if the server refused it.
+- Reports no longer ask the browser to send them in the background, except the
+  last one when the picture closes (browsers limit those).
+- A video that ends is reported as stopped once, not twice.
+
 ## 0.9.3: Jellyfin volume and boost
 
 - The volume buttons (in the picture's controls and the remote's L2 / R2) now
