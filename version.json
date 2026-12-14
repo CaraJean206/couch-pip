@@ -1,5 +1,5 @@
 {
-  "version": "0.9.4",
-  "zip": "https://raw.githubusercontent.com/CaraJean206/couch-pip/30948a774c40ccd287517aa37caae8ae21c9bf18/couch-pip.zip",
-  "sha256": "f1ad3564934573fbedd8fdbd369e4f5e8d1fb1507ca0ca619fcc9c75bdf15150"
+  "version": "0.10.0",
+  "zip": "https://raw.githubusercontent.com/CaraJean206/couch-pip/59aacb9e5b76a2fee4a06b2753290936d56d6e7b/couch-pip.zip",
+  "sha256": "8ce15546b1ca10def24f0c581896722df34a18dcf939d51f43b12ba1df45b741"
 }
