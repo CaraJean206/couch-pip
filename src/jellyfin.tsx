@@ -18,6 +18,7 @@ import * as backend from "./backend";
 import { JfGroup, JfItem, JfNow, JfStatus, JfTogether } from "./backend";
 import { toaster } from "./decky";
 import { useHidePip } from "./modals";
+import { showWhosWatching } from "./whos-watching";
 import { getState, setState } from "./store";
 import { ViewMode } from "./util";
 
@@ -74,50 +75,15 @@ export const playJellyfin = async (itemId: string, opts: { context?: string; shu
 
 // ---- sign-in -------------------------------------------------------------
 
-const SetupModal = ({ closeModal }: { closeModal?: () => void }) => {
+const HidePip = () => {
     useHidePip();
-    const [server, setServer] = useState(statusCache?.server ?? "");
-    const [user, setUser] = useState(statusCache?.user ?? "");
-    const [pw, setPw] = useState("");
-    const [msg, setMsg] = useState("");
-    const [busy, setBusy] = useState(false);
-    return (
-        <ConfirmModal
-            closeModal={closeModal}
-            strTitle="Set up Jellyfin"
-            strOKButtonText={busy ? "Signing in…" : "Sign in"}
-            bOKDisabled={busy}
-            onOK={async () => {
-                setBusy(true);
-                setMsg("");
-                const r = await backend.jfLogin(server, user, pw);
-                setBusy(false);
-                if (r.ok && r.ready) {
-                    statusCache = r;
-                    statusListeners.forEach((l) => l(r));
-                    notify(`Signed in to ${r.serverName || "Jellyfin"} as ${r.user}`);
-                    closeModal?.();
-                } else {
-                    setMsg(r.error ?? "Couldn't sign in");
-                }
-            }}
-        >
-            <TextField
-                label="Server address"
-                description="For example 192.168.1.20:8096"
-                value={server}
-                focusOnMount
-                onChange={(e: { target: { value: string } }) => setServer(e.target.value)}
-            />
-            <TextField label="User name" value={user} onChange={(e: { target: { value: string } }) => setUser(e.target.value)} />
-            <TextField label="Password" bIsPassword value={pw} onChange={(e: { target: { value: string } }) => setPw(e.target.value)} />
-            <div style={{ fontSize: 13, opacity: 0.75, marginTop: 8 }}>
-                {msg || "Your password isn't saved. Couch PiP keeps only Jellyfin's sign-in key, on this device."}
-            </div>
-        </ConfirmModal>
-    );
+    return null;
 };
-export const showJellyfinSetup = () => showModal(<SetupModal />);
+
+export const showJellyfinSetup = () =>
+    showWhosWatching("Couch PiP", () => {
+        refreshStatus();
+    }, { question: "Who's watching?", extra: <HidePip /> });
 
 // ---- browsing --------------------------------------------------------------
 
@@ -537,7 +503,7 @@ export const JellyfinSection = () => {
             <PanelSection title="Jellyfin">
                 <PanelSectionRow>
                     <ButtonItem layout="below" description="Play your movies and shows in the picture" onClick={showJellyfinSetup}>
-                        Set up Jellyfin…
+                        Who's watching?
                     </ButtonItem>
                 </PanelSectionRow>
             </PanelSection>
@@ -565,14 +531,15 @@ export const JellyfinSection = () => {
             <PanelSectionRow>
                 <ButtonItem
                     layout="below"
-                    description={`${st.user} on ${st.serverName || st.server}`}
+                    description={`Watching as ${st.user} on ${st.serverName || st.server}`}
                     onClick={async () => {
                         const r = await backend.jfLogout();
                         statusCache = r;
                         statusListeners.forEach((l) => l(r));
+                        showJellyfinSetup();
                     }}
                 >
-                    Sign out of Jellyfin
+                    Switch person…
                 </ButtonItem>
             </PanelSectionRow>
         </PanelSection>

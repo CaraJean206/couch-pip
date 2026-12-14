@@ -36,10 +36,14 @@ see [Credits](#credits).
   home media server.
 - **Dark mode and transparency.** Sites with a dark theme use it, or force
   dark on every site. A transparency slider lets your game show through.
-- **Jellyfin built in.** Sign in once, then pick movies and TV shows in the
-  panel. They play as normal video, resume where you stopped, and Jellyfin
+- **Jellyfin built in.** Pick movies and TV shows in the panel. They play as normal video, resume where you stopped, and Jellyfin
   remembers what you watched. Volume goes up to 300% for quiet movies. For
   music, use the sister plugin Couch Tunes.
+- **Who's watching?** Family sign-in: everyone who has signed in once is one
+  tap away. Pick your name from Jellyfin's user list, or scan a QR code and
+  type your password on your phone, or use a Jellyfin Quick Connect code.
+  (Jellyfin hides new users from its list by default: untick **Hide this user
+  from login screens** for each person in the Jellyfin dashboard.)
 - **Watch together.** Start or join a Jellyfin SyncPlay group and watch in
   sync with a friend on their own Jellyfin app. Either of you can pause, skip
   or pick what's next.

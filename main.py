@@ -1368,6 +1368,14 @@ class Jellyfin:
         self._save()
         return self.status()
 
+    def switch_out(self) -> dict:
+        """Stop using the current sign-in without revoking it (it stays saved
+        in the "Who's watching?" list)."""
+        for k in ("token", "userId", "userName"):
+            self.cfg.pop(k, None)
+        self._save()
+        return self.status()
+
     def status(self) -> dict:
         return {"ok": True, "ready": self.ready, "server": self.cfg.get("server", ""),
                 "serverName": self.cfg.get("serverName", ""), "user": self.cfg.get("userName", "")}
@@ -1556,6 +1564,12 @@ forgejo_update = _ilu.module_from_spec(_fu_spec)
 _fu_spec.loader.exec_module(forgejo_update)
 ForgejoUpdates = forgejo_update.ForgejoUpdates
 
+# "Who's watching?" sign-in (jellyfin_signin.py, shared with Couch Tunes).
+_si_spec = _ilu.spec_from_file_location(
+    "jellyfin_signin", os.path.join(os.path.dirname(os.path.abspath(__file__)), "jellyfin_signin.py"))
+jellyfin_signin = _ilu.module_from_spec(_si_spec)
+_si_spec.loader.exec_module(jellyfin_signin)
+
 
 class Plugin(ForgejoUpdates):
     session: CDPSession | None = None
@@ -1568,6 +1582,8 @@ class Plugin(ForgejoUpdates):
         log.info("Couch PiP backend started")
 
     async def _unload(self):
+        if getattr(self, "who", None):
+            await self.who.stop_remote()
         if getattr(self, "pad_reader", None):
             self.pad_reader.stop()
         if self.session:
@@ -1741,13 +1757,70 @@ class Plugin(ForgejoUpdates):
         return self._jf().status()
 
     async def jf_login(self, server: str, username: str, password: str):
-        res = await self._jf_safe(self._jf().login(server, username, password))
-        if res.get("ok"):
-            log.info("Jellyfin: signed in")
-        return res
+        try:
+            await self._who().password_sign_in(server, username, password)
+        except (ValueError, jellyfin_signin.JellyfinError) as e:
+            return {"ok": False, "error": str(e)}
+        return self._jf().status()
 
     async def jf_logout(self):
-        return await self._jf_safe(self._jf().logout())
+        """Switch person: stop using this sign-in but keep it saved for one-tap
+        switching back. who_forget removes someone and tells Jellyfin."""
+        return self._jf().switch_out()
+
+    # ---- "Who's watching?" (jellyfin_signin.py) -----------------------------
+
+    def _who(self):
+        if getattr(self, "who", None) is None:
+            jf = self._jf()
+            self.who = jellyfin_signin.SignIn("Couch PiP", PLUGIN_VERSION or "1", os.path.dirname(jf.path),
+                                              self._use_person, log)
+            c = jf.cfg
+            self.who.adopt(c.get("server", ""), c.get("userId", ""), c.get("userName", ""), c.get("token", ""),
+                           c.get("deviceId", ""))
+        return self.who
+
+    async def _use_person(self, p: dict):
+        jf = self._jf()
+        if jf.cfg.get("server") != p["server"] or not jf.cfg.get("serverName"):
+            try:
+                info = await jf.call("GET", "/System/Info/Public", server=p["server"])
+                jf.cfg["serverName"] = (info or {}).get("ServerName", "")
+            except Exception:
+                pass
+        jf.cfg.update({"server": p["server"], "token": p["token"], "userId": p["user_id"],
+                       "userName": p.get("user_name", ""), "deviceId": p["device_id"]})
+        jf._save()
+
+    async def who_overview(self):
+        r = await self._who().overview()
+        if not r["server"] and self._jf().cfg.get("server"):
+            r["server"] = self._jf().cfg["server"]
+        r["serverName"] = self._jf().cfg.get("serverName", "")
+        return r
+
+    async def who_set_server(self, server: str):
+        return await self._who().set_server(server)
+
+    async def who_switch(self, user_id: str):
+        return await self._who().switch_to(user_id)
+
+    async def who_pick(self, name: str, password: str):
+        return await self._who().pick_user(name, password)
+
+    async def who_forget(self, user_id: str):
+        if user_id == self._jf().cfg.get("userId"):
+            self._jf().switch_out()
+        return await self._who().forget(user_id)
+
+    async def who_remote_start(self):
+        return await self._who().start_remote()
+
+    async def who_remote_status(self):
+        return self._who().remote_status()
+
+    async def who_remote_stop(self):
+        return await self._who().stop_remote()
 
     async def jf_browse(self, view: str, parent: str = "", term: str = "", start: int = 0):
         if not self._jf().ready:

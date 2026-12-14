@@ -49,8 +49,1696 @@ var require_jsx_runtime = __commonJS({
   }
 });
 
+// src/vendor/qrcode.cjs
+var require_qrcode = __commonJS({
+  "src/vendor/qrcode.cjs"(exports, module) {
+    "use strict";
+    var qrcode2 = (function() {
+      var qrcode3 = function(typeNumber, errorCorrectionLevel) {
+        var PAD0 = 236;
+        var PAD1 = 17;
+        var _typeNumber = typeNumber;
+        var _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
+        var _modules = null;
+        var _moduleCount = 0;
+        var _dataCache = null;
+        var _dataList = [];
+        var _this = {};
+        var makeImpl = function(test, maskPattern) {
+          _moduleCount = _typeNumber * 4 + 17;
+          _modules = (function(moduleCount) {
+            var modules = new Array(moduleCount);
+            for (var row = 0; row < moduleCount; row += 1) {
+              modules[row] = new Array(moduleCount);
+              for (var col = 0; col < moduleCount; col += 1) {
+                modules[row][col] = null;
+              }
+            }
+            return modules;
+          })(_moduleCount);
+          setupPositionProbePattern(0, 0);
+          setupPositionProbePattern(_moduleCount - 7, 0);
+          setupPositionProbePattern(0, _moduleCount - 7);
+          setupPositionAdjustPattern();
+          setupTimingPattern();
+          setupTypeInfo(test, maskPattern);
+          if (_typeNumber >= 7) {
+            setupTypeNumber(test);
+          }
+          if (_dataCache == null) {
+            _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
+          }
+          mapData(_dataCache, maskPattern);
+        };
+        var setupPositionProbePattern = function(row, col) {
+          for (var r = -1; r <= 7; r += 1) {
+            if (row + r <= -1 || _moduleCount <= row + r) continue;
+            for (var c = -1; c <= 7; c += 1) {
+              if (col + c <= -1 || _moduleCount <= col + c) continue;
+              if (0 <= r && r <= 6 && (c == 0 || c == 6) || 0 <= c && c <= 6 && (r == 0 || r == 6) || 2 <= r && r <= 4 && 2 <= c && c <= 4) {
+                _modules[row + r][col + c] = true;
+              } else {
+                _modules[row + r][col + c] = false;
+              }
+            }
+          }
+        };
+        var getBestMaskPattern = function() {
+          var minLostPoint = 0;
+          var pattern = 0;
+          for (var i = 0; i < 8; i += 1) {
+            makeImpl(true, i);
+            var lostPoint = QRUtil.getLostPoint(_this);
+            if (i == 0 || minLostPoint > lostPoint) {
+              minLostPoint = lostPoint;
+              pattern = i;
+            }
+          }
+          return pattern;
+        };
+        var setupTimingPattern = function() {
+          for (var r = 8; r < _moduleCount - 8; r += 1) {
+            if (_modules[r][6] != null) {
+              continue;
+            }
+            _modules[r][6] = r % 2 == 0;
+          }
+          for (var c = 8; c < _moduleCount - 8; c += 1) {
+            if (_modules[6][c] != null) {
+              continue;
+            }
+            _modules[6][c] = c % 2 == 0;
+          }
+        };
+        var setupPositionAdjustPattern = function() {
+          var pos = QRUtil.getPatternPosition(_typeNumber);
+          for (var i = 0; i < pos.length; i += 1) {
+            for (var j = 0; j < pos.length; j += 1) {
+              var row = pos[i];
+              var col = pos[j];
+              if (_modules[row][col] != null) {
+                continue;
+              }
+              for (var r = -2; r <= 2; r += 1) {
+                for (var c = -2; c <= 2; c += 1) {
+                  if (r == -2 || r == 2 || c == -2 || c == 2 || r == 0 && c == 0) {
+                    _modules[row + r][col + c] = true;
+                  } else {
+                    _modules[row + r][col + c] = false;
+                  }
+                }
+              }
+            }
+          }
+        };
+        var setupTypeNumber = function(test) {
+          var bits = QRUtil.getBCHTypeNumber(_typeNumber);
+          for (var i = 0; i < 18; i += 1) {
+            var mod = !test && (bits >> i & 1) == 1;
+            _modules[Math.floor(i / 3)][i % 3 + _moduleCount - 8 - 3] = mod;
+          }
+          for (var i = 0; i < 18; i += 1) {
+            var mod = !test && (bits >> i & 1) == 1;
+            _modules[i % 3 + _moduleCount - 8 - 3][Math.floor(i / 3)] = mod;
+          }
+        };
+        var setupTypeInfo = function(test, maskPattern) {
+          var data = _errorCorrectionLevel << 3 | maskPattern;
+          var bits = QRUtil.getBCHTypeInfo(data);
+          for (var i = 0; i < 15; i += 1) {
+            var mod = !test && (bits >> i & 1) == 1;
+            if (i < 6) {
+              _modules[i][8] = mod;
+            } else if (i < 8) {
+              _modules[i + 1][8] = mod;
+            } else {
+              _modules[_moduleCount - 15 + i][8] = mod;
+            }
+          }
+          for (var i = 0; i < 15; i += 1) {
+            var mod = !test && (bits >> i & 1) == 1;
+            if (i < 8) {
+              _modules[8][_moduleCount - i - 1] = mod;
+            } else if (i < 9) {
+              _modules[8][15 - i - 1 + 1] = mod;
+            } else {
+              _modules[8][15 - i - 1] = mod;
+            }
+          }
+          _modules[_moduleCount - 8][8] = !test;
+        };
+        var mapData = function(data, maskPattern) {
+          var inc = -1;
+          var row = _moduleCount - 1;
+          var bitIndex = 7;
+          var byteIndex = 0;
+          var maskFunc = QRUtil.getMaskFunction(maskPattern);
+          for (var col = _moduleCount - 1; col > 0; col -= 2) {
+            if (col == 6) col -= 1;
+            while (true) {
+              for (var c = 0; c < 2; c += 1) {
+                if (_modules[row][col - c] == null) {
+                  var dark = false;
+                  if (byteIndex < data.length) {
+                    dark = (data[byteIndex] >>> bitIndex & 1) == 1;
+                  }
+                  var mask = maskFunc(row, col - c);
+                  if (mask) {
+                    dark = !dark;
+                  }
+                  _modules[row][col - c] = dark;
+                  bitIndex -= 1;
+                  if (bitIndex == -1) {
+                    byteIndex += 1;
+                    bitIndex = 7;
+                  }
+                }
+              }
+              row += inc;
+              if (row < 0 || _moduleCount <= row) {
+                row -= inc;
+                inc = -inc;
+                break;
+              }
+            }
+          }
+        };
+        var createBytes = function(buffer, rsBlocks) {
+          var offset = 0;
+          var maxDcCount = 0;
+          var maxEcCount = 0;
+          var dcdata = new Array(rsBlocks.length);
+          var ecdata = new Array(rsBlocks.length);
+          for (var r = 0; r < rsBlocks.length; r += 1) {
+            var dcCount = rsBlocks[r].dataCount;
+            var ecCount = rsBlocks[r].totalCount - dcCount;
+            maxDcCount = Math.max(maxDcCount, dcCount);
+            maxEcCount = Math.max(maxEcCount, ecCount);
+            dcdata[r] = new Array(dcCount);
+            for (var i = 0; i < dcdata[r].length; i += 1) {
+              dcdata[r][i] = 255 & buffer.getBuffer()[i + offset];
+            }
+            offset += dcCount;
+            var rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+            var rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
+            var modPoly = rawPoly.mod(rsPoly);
+            ecdata[r] = new Array(rsPoly.getLength() - 1);
+            for (var i = 0; i < ecdata[r].length; i += 1) {
+              var modIndex = i + modPoly.getLength() - ecdata[r].length;
+              ecdata[r][i] = modIndex >= 0 ? modPoly.getAt(modIndex) : 0;
+            }
+          }
+          var totalCodeCount = 0;
+          for (var i = 0; i < rsBlocks.length; i += 1) {
+            totalCodeCount += rsBlocks[i].totalCount;
+          }
+          var data = new Array(totalCodeCount);
+          var index = 0;
+          for (var i = 0; i < maxDcCount; i += 1) {
+            for (var r = 0; r < rsBlocks.length; r += 1) {
+              if (i < dcdata[r].length) {
+                data[index] = dcdata[r][i];
+                index += 1;
+              }
+            }
+          }
+          for (var i = 0; i < maxEcCount; i += 1) {
+            for (var r = 0; r < rsBlocks.length; r += 1) {
+              if (i < ecdata[r].length) {
+                data[index] = ecdata[r][i];
+                index += 1;
+              }
+            }
+          }
+          return data;
+        };
+        var createData = function(typeNumber2, errorCorrectionLevel2, dataList) {
+          var rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, errorCorrectionLevel2);
+          var buffer = qrBitBuffer();
+          for (var i = 0; i < dataList.length; i += 1) {
+            var data = dataList[i];
+            buffer.put(data.getMode(), 4);
+            buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
+            data.write(buffer);
+          }
+          var totalDataCount = 0;
+          for (var i = 0; i < rsBlocks.length; i += 1) {
+            totalDataCount += rsBlocks[i].dataCount;
+          }
+          if (buffer.getLengthInBits() > totalDataCount * 8) {
+            throw "code length overflow. (" + buffer.getLengthInBits() + ">" + totalDataCount * 8 + ")";
+          }
+          if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+            buffer.put(0, 4);
+          }
+          while (buffer.getLengthInBits() % 8 != 0) {
+            buffer.putBit(false);
+          }
+          while (true) {
+            if (buffer.getLengthInBits() >= totalDataCount * 8) {
+              break;
+            }
+            buffer.put(PAD0, 8);
+            if (buffer.getLengthInBits() >= totalDataCount * 8) {
+              break;
+            }
+            buffer.put(PAD1, 8);
+          }
+          return createBytes(buffer, rsBlocks);
+        };
+        _this.addData = function(data, mode) {
+          mode = mode || "Byte";
+          var newData = null;
+          switch (mode) {
+            case "Numeric":
+              newData = qrNumber(data);
+              break;
+            case "Alphanumeric":
+              newData = qrAlphaNum(data);
+              break;
+            case "Byte":
+              newData = qr8BitByte(data);
+              break;
+            case "Kanji":
+              newData = qrKanji(data);
+              break;
+            default:
+              throw "mode:" + mode;
+          }
+          _dataList.push(newData);
+          _dataCache = null;
+        };
+        _this.isDark = function(row, col) {
+          if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
+            throw row + "," + col;
+          }
+          return _modules[row][col];
+        };
+        _this.getModuleCount = function() {
+          return _moduleCount;
+        };
+        _this.make = function() {
+          if (_typeNumber < 1) {
+            var typeNumber2 = 1;
+            for (; typeNumber2 < 40; typeNumber2++) {
+              var rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, _errorCorrectionLevel);
+              var buffer = qrBitBuffer();
+              for (var i = 0; i < _dataList.length; i++) {
+                var data = _dataList[i];
+                buffer.put(data.getMode(), 4);
+                buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
+                data.write(buffer);
+              }
+              var totalDataCount = 0;
+              for (var i = 0; i < rsBlocks.length; i++) {
+                totalDataCount += rsBlocks[i].dataCount;
+              }
+              if (buffer.getLengthInBits() <= totalDataCount * 8) {
+                break;
+              }
+            }
+            _typeNumber = typeNumber2;
+          }
+          makeImpl(false, getBestMaskPattern());
+        };
+        _this.createTableTag = function(cellSize, margin) {
+          cellSize = cellSize || 2;
+          margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+          var qrHtml = "";
+          qrHtml += '<table style="';
+          qrHtml += " border-width: 0px; border-style: none;";
+          qrHtml += " border-collapse: collapse;";
+          qrHtml += " padding: 0px; margin: " + margin + "px;";
+          qrHtml += '">';
+          qrHtml += "<tbody>";
+          for (var r = 0; r < _this.getModuleCount(); r += 1) {
+            qrHtml += "<tr>";
+            for (var c = 0; c < _this.getModuleCount(); c += 1) {
+              qrHtml += '<td style="';
+              qrHtml += " border-width: 0px; border-style: none;";
+              qrHtml += " border-collapse: collapse;";
+              qrHtml += " padding: 0px; margin: 0px;";
+              qrHtml += " width: " + cellSize + "px;";
+              qrHtml += " height: " + cellSize + "px;";
+              qrHtml += " background-color: ";
+              qrHtml += _this.isDark(r, c) ? "#000000" : "#ffffff";
+              qrHtml += ";";
+              qrHtml += '"/>';
+            }
+            qrHtml += "</tr>";
+          }
+          qrHtml += "</tbody>";
+          qrHtml += "</table>";
+          return qrHtml;
+        };
+        _this.createSvgTag = function(cellSize, margin, alt, title) {
+          var opts = {};
+          if (typeof arguments[0] == "object") {
+            opts = arguments[0];
+            cellSize = opts.cellSize;
+            margin = opts.margin;
+            alt = opts.alt;
+            title = opts.title;
+          }
+          cellSize = cellSize || 2;
+          margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+          alt = typeof alt === "string" ? { text: alt } : alt || {};
+          alt.text = alt.text || null;
+          alt.id = alt.text ? alt.id || "qrcode-description" : null;
+          title = typeof title === "string" ? { text: title } : title || {};
+          title.text = title.text || null;
+          title.id = title.text ? title.id || "qrcode-title" : null;
+          var size = _this.getModuleCount() * cellSize + margin * 2;
+          var c, mc, r, mr, qrSvg = "", rect;
+          rect = "l" + cellSize + ",0 0," + cellSize + " -" + cellSize + ",0 0,-" + cellSize + "z ";
+          qrSvg += '<svg version="1.1" xmlns="http://www.w3.org/2000/svg"';
+          qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : "";
+          qrSvg += ' viewBox="0 0 ' + size + " " + size + '" ';
+          qrSvg += ' preserveAspectRatio="xMinYMin meet"';
+          qrSvg += title.text || alt.text ? ' role="img" aria-labelledby="' + escapeXml([title.id, alt.id].join(" ").trim()) + '"' : "";
+          qrSvg += ">";
+          qrSvg += title.text ? '<title id="' + escapeXml(title.id) + '">' + escapeXml(title.text) + "</title>" : "";
+          qrSvg += alt.text ? '<description id="' + escapeXml(alt.id) + '">' + escapeXml(alt.text) + "</description>" : "";
+          qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>';
+          qrSvg += '<path d="';
+          for (r = 0; r < _this.getModuleCount(); r += 1) {
+            mr = r * cellSize + margin;
+            for (c = 0; c < _this.getModuleCount(); c += 1) {
+              if (_this.isDark(r, c)) {
+                mc = c * cellSize + margin;
+                qrSvg += "M" + mc + "," + mr + rect;
+              }
+            }
+          }
+          qrSvg += '" stroke="transparent" fill="black"/>';
+          qrSvg += "</svg>";
+          return qrSvg;
+        };
+        _this.createDataURL = function(cellSize, margin) {
+          cellSize = cellSize || 2;
+          margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+          var size = _this.getModuleCount() * cellSize + margin * 2;
+          var min = margin;
+          var max = size - margin;
+          return createDataURL(size, size, function(x, y) {
+            if (min <= x && x < max && min <= y && y < max) {
+              var c = Math.floor((x - min) / cellSize);
+              var r = Math.floor((y - min) / cellSize);
+              return _this.isDark(r, c) ? 0 : 1;
+            } else {
+              return 1;
+            }
+          });
+        };
+        _this.createImgTag = function(cellSize, margin, alt) {
+          cellSize = cellSize || 2;
+          margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+          var size = _this.getModuleCount() * cellSize + margin * 2;
+          var img = "";
+          img += "<img";
+          img += ' src="';
+          img += _this.createDataURL(cellSize, margin);
+          img += '"';
+          img += ' width="';
+          img += size;
+          img += '"';
+          img += ' height="';
+          img += size;
+          img += '"';
+          if (alt) {
+            img += ' alt="';
+            img += escapeXml(alt);
+            img += '"';
+          }
+          img += "/>";
+          return img;
+        };
+        var escapeXml = function(s) {
+          var escaped = "";
+          for (var i = 0; i < s.length; i += 1) {
+            var c = s.charAt(i);
+            switch (c) {
+              case "<":
+                escaped += "&lt;";
+                break;
+              case ">":
+                escaped += "&gt;";
+                break;
+              case "&":
+                escaped += "&amp;";
+                break;
+              case '"':
+                escaped += "&quot;";
+                break;
+              default:
+                escaped += c;
+                break;
+            }
+          }
+          return escaped;
+        };
+        var _createHalfASCII = function(margin) {
+          var cellSize = 1;
+          margin = typeof margin == "undefined" ? cellSize * 2 : margin;
+          var size = _this.getModuleCount() * cellSize + margin * 2;
+          var min = margin;
+          var max = size - margin;
+          var y, x, r1, r2, p;
+          var blocks = {
+            "\u2588\u2588": "\u2588",
+            "\u2588 ": "\u2580",
+            " \u2588": "\u2584",
+            "  ": " "
+          };
+          var blocksLastLineNoMargin = {
+            "\u2588\u2588": "\u2580",
+            "\u2588 ": "\u2580",
+            " \u2588": " ",
+            "  ": " "
+          };
+          var ascii = "";
+          for (y = 0; y < size; y += 2) {
+            r1 = Math.floor((y - min) / cellSize);
+            r2 = Math.floor((y + 1 - min) / cellSize);
+            for (x = 0; x < size; x += 1) {
+              p = "\u2588";
+              if (min <= x && x < max && min <= y && y < max && _this.isDark(r1, Math.floor((x - min) / cellSize))) {
+                p = " ";
+              }
+              if (min <= x && x < max && min <= y + 1 && y + 1 < max && _this.isDark(r2, Math.floor((x - min) / cellSize))) {
+                p += " ";
+              } else {
+                p += "\u2588";
+              }
+              ascii += margin < 1 && y + 1 >= max ? blocksLastLineNoMargin[p] : blocks[p];
+            }
+            ascii += "\n";
+          }
+          if (size % 2 && margin > 0) {
+            return ascii.substring(0, ascii.length - size - 1) + Array(size + 1).join("\u2580");
+          }
+          return ascii.substring(0, ascii.length - 1);
+        };
+        _this.createASCII = function(cellSize, margin) {
+          cellSize = cellSize || 1;
+          if (cellSize < 2) {
+            return _createHalfASCII(margin);
+          }
+          cellSize -= 1;
+          margin = typeof margin == "undefined" ? cellSize * 2 : margin;
+          var size = _this.getModuleCount() * cellSize + margin * 2;
+          var min = margin;
+          var max = size - margin;
+          var y, x, r, p;
+          var white = Array(cellSize + 1).join("\u2588\u2588");
+          var black = Array(cellSize + 1).join("  ");
+          var ascii = "";
+          var line = "";
+          for (y = 0; y < size; y += 1) {
+            r = Math.floor((y - min) / cellSize);
+            line = "";
+            for (x = 0; x < size; x += 1) {
+              p = 1;
+              if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
+                p = 0;
+              }
+              line += p ? white : black;
+            }
+            for (r = 0; r < cellSize; r += 1) {
+              ascii += line + "\n";
+            }
+          }
+          return ascii.substring(0, ascii.length - 1);
+        };
+        _this.renderTo2dContext = function(context, cellSize) {
+          cellSize = cellSize || 2;
+          var length = _this.getModuleCount();
+          for (var row = 0; row < length; row++) {
+            for (var col = 0; col < length; col++) {
+              context.fillStyle = _this.isDark(row, col) ? "black" : "white";
+              context.fillRect(row * cellSize, col * cellSize, cellSize, cellSize);
+            }
+          }
+        };
+        return _this;
+      };
+      qrcode3.stringToBytesFuncs = {
+        "default": function(s) {
+          var bytes = [];
+          for (var i = 0; i < s.length; i += 1) {
+            var c = s.charCodeAt(i);
+            bytes.push(c & 255);
+          }
+          return bytes;
+        }
+      };
+      qrcode3.stringToBytes = qrcode3.stringToBytesFuncs["default"];
+      qrcode3.createStringToBytes = function(unicodeData, numChars) {
+        var unicodeMap = (function() {
+          var bin = base64DecodeInputStream(unicodeData);
+          var read = function() {
+            var b = bin.read();
+            if (b == -1) throw "eof";
+            return b;
+          };
+          var count = 0;
+          var unicodeMap2 = {};
+          while (true) {
+            var b0 = bin.read();
+            if (b0 == -1) break;
+            var b1 = read();
+            var b2 = read();
+            var b3 = read();
+            var k = String.fromCharCode(b0 << 8 | b1);
+            var v = b2 << 8 | b3;
+            unicodeMap2[k] = v;
+            count += 1;
+          }
+          if (count != numChars) {
+            throw count + " != " + numChars;
+          }
+          return unicodeMap2;
+        })();
+        var unknownChar = "?".charCodeAt(0);
+        return function(s) {
+          var bytes = [];
+          for (var i = 0; i < s.length; i += 1) {
+            var c = s.charCodeAt(i);
+            if (c < 128) {
+              bytes.push(c);
+            } else {
+              var b = unicodeMap[s.charAt(i)];
+              if (typeof b == "number") {
+                if ((b & 255) == b) {
+                  bytes.push(b);
+                } else {
+                  bytes.push(b >>> 8);
+                  bytes.push(b & 255);
+                }
+              } else {
+                bytes.push(unknownChar);
+              }
+            }
+          }
+          return bytes;
+        };
+      };
+      var QRMode = {
+        MODE_NUMBER: 1 << 0,
+        MODE_ALPHA_NUM: 1 << 1,
+        MODE_8BIT_BYTE: 1 << 2,
+        MODE_KANJI: 1 << 3
+      };
+      var QRErrorCorrectionLevel = {
+        L: 1,
+        M: 0,
+        Q: 3,
+        H: 2
+      };
+      var QRMaskPattern = {
+        PATTERN000: 0,
+        PATTERN001: 1,
+        PATTERN010: 2,
+        PATTERN011: 3,
+        PATTERN100: 4,
+        PATTERN101: 5,
+        PATTERN110: 6,
+        PATTERN111: 7
+      };
+      var QRUtil = (function() {
+        var PATTERN_POSITION_TABLE = [
+          [],
+          [6, 18],
+          [6, 22],
+          [6, 26],
+          [6, 30],
+          [6, 34],
+          [6, 22, 38],
+          [6, 24, 42],
+          [6, 26, 46],
+          [6, 28, 50],
+          [6, 30, 54],
+          [6, 32, 58],
+          [6, 34, 62],
+          [6, 26, 46, 66],
+          [6, 26, 48, 70],
+          [6, 26, 50, 74],
+          [6, 30, 54, 78],
+          [6, 30, 56, 82],
+          [6, 30, 58, 86],
+          [6, 34, 62, 90],
+          [6, 28, 50, 72, 94],
+          [6, 26, 50, 74, 98],
+          [6, 30, 54, 78, 102],
+          [6, 28, 54, 80, 106],
+          [6, 32, 58, 84, 110],
+          [6, 30, 58, 86, 114],
+          [6, 34, 62, 90, 118],
+          [6, 26, 50, 74, 98, 122],
+          [6, 30, 54, 78, 102, 126],
+          [6, 26, 52, 78, 104, 130],
+          [6, 30, 56, 82, 108, 134],
+          [6, 34, 60, 86, 112, 138],
+          [6, 30, 58, 86, 114, 142],
+          [6, 34, 62, 90, 118, 146],
+          [6, 30, 54, 78, 102, 126, 150],
+          [6, 24, 50, 76, 102, 128, 154],
+          [6, 28, 54, 80, 106, 132, 158],
+          [6, 32, 58, 84, 110, 136, 162],
+          [6, 26, 54, 82, 110, 138, 166],
+          [6, 30, 58, 86, 114, 142, 170]
+        ];
+        var G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
+        var G18 = 1 << 12 | 1 << 11 | 1 << 10 | 1 << 9 | 1 << 8 | 1 << 5 | 1 << 2 | 1 << 0;
+        var G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
+        var _this = {};
+        var getBCHDigit = function(data) {
+          var digit = 0;
+          while (data != 0) {
+            digit += 1;
+            data >>>= 1;
+          }
+          return digit;
+        };
+        _this.getBCHTypeInfo = function(data) {
+          var d = data << 10;
+          while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
+            d ^= G15 << getBCHDigit(d) - getBCHDigit(G15);
+          }
+          return (data << 10 | d) ^ G15_MASK;
+        };
+        _this.getBCHTypeNumber = function(data) {
+          var d = data << 12;
+          while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
+            d ^= G18 << getBCHDigit(d) - getBCHDigit(G18);
+          }
+          return data << 12 | d;
+        };
+        _this.getPatternPosition = function(typeNumber) {
+          return PATTERN_POSITION_TABLE[typeNumber - 1];
+        };
+        _this.getMaskFunction = function(maskPattern) {
+          switch (maskPattern) {
+            case QRMaskPattern.PATTERN000:
+              return function(i, j) {
+                return (i + j) % 2 == 0;
+              };
+            case QRMaskPattern.PATTERN001:
+              return function(i, j) {
+                return i % 2 == 0;
+              };
+            case QRMaskPattern.PATTERN010:
+              return function(i, j) {
+                return j % 3 == 0;
+              };
+            case QRMaskPattern.PATTERN011:
+              return function(i, j) {
+                return (i + j) % 3 == 0;
+              };
+            case QRMaskPattern.PATTERN100:
+              return function(i, j) {
+                return (Math.floor(i / 2) + Math.floor(j / 3)) % 2 == 0;
+              };
+            case QRMaskPattern.PATTERN101:
+              return function(i, j) {
+                return i * j % 2 + i * j % 3 == 0;
+              };
+            case QRMaskPattern.PATTERN110:
+              return function(i, j) {
+                return (i * j % 2 + i * j % 3) % 2 == 0;
+              };
+            case QRMaskPattern.PATTERN111:
+              return function(i, j) {
+                return (i * j % 3 + (i + j) % 2) % 2 == 0;
+              };
+            default:
+              throw "bad maskPattern:" + maskPattern;
+          }
+        };
+        _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
+          var a = qrPolynomial([1], 0);
+          for (var i = 0; i < errorCorrectLength; i += 1) {
+            a = a.multiply(qrPolynomial([1, QRMath.gexp(i)], 0));
+          }
+          return a;
+        };
+        _this.getLengthInBits = function(mode, type) {
+          if (1 <= type && type < 10) {
+            switch (mode) {
+              case QRMode.MODE_NUMBER:
+                return 10;
+              case QRMode.MODE_ALPHA_NUM:
+                return 9;
+              case QRMode.MODE_8BIT_BYTE:
+                return 8;
+              case QRMode.MODE_KANJI:
+                return 8;
+              default:
+                throw "mode:" + mode;
+            }
+          } else if (type < 27) {
+            switch (mode) {
+              case QRMode.MODE_NUMBER:
+                return 12;
+              case QRMode.MODE_ALPHA_NUM:
+                return 11;
+              case QRMode.MODE_8BIT_BYTE:
+                return 16;
+              case QRMode.MODE_KANJI:
+                return 10;
+              default:
+                throw "mode:" + mode;
+            }
+          } else if (type < 41) {
+            switch (mode) {
+              case QRMode.MODE_NUMBER:
+                return 14;
+              case QRMode.MODE_ALPHA_NUM:
+                return 13;
+              case QRMode.MODE_8BIT_BYTE:
+                return 16;
+              case QRMode.MODE_KANJI:
+                return 12;
+              default:
+                throw "mode:" + mode;
+            }
+          } else {
+            throw "type:" + type;
+          }
+        };
+        _this.getLostPoint = function(qrcode4) {
+          var moduleCount = qrcode4.getModuleCount();
+          var lostPoint = 0;
+          for (var row = 0; row < moduleCount; row += 1) {
+            for (var col = 0; col < moduleCount; col += 1) {
+              var sameCount = 0;
+              var dark = qrcode4.isDark(row, col);
+              for (var r = -1; r <= 1; r += 1) {
+                if (row + r < 0 || moduleCount <= row + r) {
+                  continue;
+                }
+                for (var c = -1; c <= 1; c += 1) {
+                  if (col + c < 0 || moduleCount <= col + c) {
+                    continue;
+                  }
+                  if (r == 0 && c == 0) {
+                    continue;
+                  }
+                  if (dark == qrcode4.isDark(row + r, col + c)) {
+                    sameCount += 1;
+                  }
+                }
+              }
+              if (sameCount > 5) {
+                lostPoint += 3 + sameCount - 5;
+              }
+            }
+          }
+          ;
+          for (var row = 0; row < moduleCount - 1; row += 1) {
+            for (var col = 0; col < moduleCount - 1; col += 1) {
+              var count = 0;
+              if (qrcode4.isDark(row, col)) count += 1;
+              if (qrcode4.isDark(row + 1, col)) count += 1;
+              if (qrcode4.isDark(row, col + 1)) count += 1;
+              if (qrcode4.isDark(row + 1, col + 1)) count += 1;
+              if (count == 0 || count == 4) {
+                lostPoint += 3;
+              }
+            }
+          }
+          for (var row = 0; row < moduleCount; row += 1) {
+            for (var col = 0; col < moduleCount - 6; col += 1) {
+              if (qrcode4.isDark(row, col) && !qrcode4.isDark(row, col + 1) && qrcode4.isDark(row, col + 2) && qrcode4.isDark(row, col + 3) && qrcode4.isDark(row, col + 4) && !qrcode4.isDark(row, col + 5) && qrcode4.isDark(row, col + 6)) {
+                lostPoint += 40;
+              }
+            }
+          }
+          for (var col = 0; col < moduleCount; col += 1) {
+            for (var row = 0; row < moduleCount - 6; row += 1) {
+              if (qrcode4.isDark(row, col) && !qrcode4.isDark(row + 1, col) && qrcode4.isDark(row + 2, col) && qrcode4.isDark(row + 3, col) && qrcode4.isDark(row + 4, col) && !qrcode4.isDark(row + 5, col) && qrcode4.isDark(row + 6, col)) {
+                lostPoint += 40;
+              }
+            }
+          }
+          var darkCount = 0;
+          for (var col = 0; col < moduleCount; col += 1) {
+            for (var row = 0; row < moduleCount; row += 1) {
+              if (qrcode4.isDark(row, col)) {
+                darkCount += 1;
+              }
+            }
+          }
+          var ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+          lostPoint += ratio * 10;
+          return lostPoint;
+        };
+        return _this;
+      })();
+      var QRMath = (function() {
+        var EXP_TABLE = new Array(256);
+        var LOG_TABLE = new Array(256);
+        for (var i = 0; i < 8; i += 1) {
+          EXP_TABLE[i] = 1 << i;
+        }
+        for (var i = 8; i < 256; i += 1) {
+          EXP_TABLE[i] = EXP_TABLE[i - 4] ^ EXP_TABLE[i - 5] ^ EXP_TABLE[i - 6] ^ EXP_TABLE[i - 8];
+        }
+        for (var i = 0; i < 255; i += 1) {
+          LOG_TABLE[EXP_TABLE[i]] = i;
+        }
+        var _this = {};
+        _this.glog = function(n) {
+          if (n < 1) {
+            throw "glog(" + n + ")";
+          }
+          return LOG_TABLE[n];
+        };
+        _this.gexp = function(n) {
+          while (n < 0) {
+            n += 255;
+          }
+          while (n >= 256) {
+            n -= 255;
+          }
+          return EXP_TABLE[n];
+        };
+        return _this;
+      })();
+      function qrPolynomial(num, shift) {
+        if (typeof num.length == "undefined") {
+          throw num.length + "/" + shift;
+        }
+        var _num = (function() {
+          var offset = 0;
+          while (offset < num.length && num[offset] == 0) {
+            offset += 1;
+          }
+          var _num2 = new Array(num.length - offset + shift);
+          for (var i = 0; i < num.length - offset; i += 1) {
+            _num2[i] = num[i + offset];
+          }
+          return _num2;
+        })();
+        var _this = {};
+        _this.getAt = function(index) {
+          return _num[index];
+        };
+        _this.getLength = function() {
+          return _num.length;
+        };
+        _this.multiply = function(e) {
+          var num2 = new Array(_this.getLength() + e.getLength() - 1);
+          for (var i = 0; i < _this.getLength(); i += 1) {
+            for (var j = 0; j < e.getLength(); j += 1) {
+              num2[i + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i)) + QRMath.glog(e.getAt(j)));
+            }
+          }
+          return qrPolynomial(num2, 0);
+        };
+        _this.mod = function(e) {
+          if (_this.getLength() - e.getLength() < 0) {
+            return _this;
+          }
+          var ratio = QRMath.glog(_this.getAt(0)) - QRMath.glog(e.getAt(0));
+          var num2 = new Array(_this.getLength());
+          for (var i = 0; i < _this.getLength(); i += 1) {
+            num2[i] = _this.getAt(i);
+          }
+          for (var i = 0; i < e.getLength(); i += 1) {
+            num2[i] ^= QRMath.gexp(QRMath.glog(e.getAt(i)) + ratio);
+          }
+          return qrPolynomial(num2, 0).mod(e);
+        };
+        return _this;
+      }
+      ;
+      var QRRSBlock = (function() {
+        var RS_BLOCK_TABLE = [
+          // L
+          // M
+          // Q
+          // H
+          // 1
+          [1, 26, 19],
+          [1, 26, 16],
+          [1, 26, 13],
+          [1, 26, 9],
+          // 2
+          [1, 44, 34],
+          [1, 44, 28],
+          [1, 44, 22],
+          [1, 44, 16],
+          // 3
+          [1, 70, 55],
+          [1, 70, 44],
+          [2, 35, 17],
+          [2, 35, 13],
+          // 4
+          [1, 100, 80],
+          [2, 50, 32],
+          [2, 50, 24],
+          [4, 25, 9],
+          // 5
+          [1, 134, 108],
+          [2, 67, 43],
+          [2, 33, 15, 2, 34, 16],
+          [2, 33, 11, 2, 34, 12],
+          // 6
+          [2, 86, 68],
+          [4, 43, 27],
+          [4, 43, 19],
+          [4, 43, 15],
+          // 7
+          [2, 98, 78],
+          [4, 49, 31],
+          [2, 32, 14, 4, 33, 15],
+          [4, 39, 13, 1, 40, 14],
+          // 8
+          [2, 121, 97],
+          [2, 60, 38, 2, 61, 39],
+          [4, 40, 18, 2, 41, 19],
+          [4, 40, 14, 2, 41, 15],
+          // 9
+          [2, 146, 116],
+          [3, 58, 36, 2, 59, 37],
+          [4, 36, 16, 4, 37, 17],
+          [4, 36, 12, 4, 37, 13],
+          // 10
+          [2, 86, 68, 2, 87, 69],
+          [4, 69, 43, 1, 70, 44],
+          [6, 43, 19, 2, 44, 20],
+          [6, 43, 15, 2, 44, 16],
+          // 11
+          [4, 101, 81],
+          [1, 80, 50, 4, 81, 51],
+          [4, 50, 22, 4, 51, 23],
+          [3, 36, 12, 8, 37, 13],
+          // 12
+          [2, 116, 92, 2, 117, 93],
+          [6, 58, 36, 2, 59, 37],
+          [4, 46, 20, 6, 47, 21],
+          [7, 42, 14, 4, 43, 15],
+          // 13
+          [4, 133, 107],
+          [8, 59, 37, 1, 60, 38],
+          [8, 44, 20, 4, 45, 21],
+          [12, 33, 11, 4, 34, 12],
+          // 14
+          [3, 145, 115, 1, 146, 116],
+          [4, 64, 40, 5, 65, 41],
+          [11, 36, 16, 5, 37, 17],
+          [11, 36, 12, 5, 37, 13],
+          // 15
+          [5, 109, 87, 1, 110, 88],
+          [5, 65, 41, 5, 66, 42],
+          [5, 54, 24, 7, 55, 25],
+          [11, 36, 12, 7, 37, 13],
+          // 16
+          [5, 122, 98, 1, 123, 99],
+          [7, 73, 45, 3, 74, 46],
+          [15, 43, 19, 2, 44, 20],
+          [3, 45, 15, 13, 46, 16],
+          // 17
+          [1, 135, 107, 5, 136, 108],
+          [10, 74, 46, 1, 75, 47],
+          [1, 50, 22, 15, 51, 23],
+          [2, 42, 14, 17, 43, 15],
+          // 18
+          [5, 150, 120, 1, 151, 121],
+          [9, 69, 43, 4, 70, 44],
+          [17, 50, 22, 1, 51, 23],
+          [2, 42, 14, 19, 43, 15],
+          // 19
+          [3, 141, 113, 4, 142, 114],
+          [3, 70, 44, 11, 71, 45],
+          [17, 47, 21, 4, 48, 22],
+          [9, 39, 13, 16, 40, 14],
+          // 20
+          [3, 135, 107, 5, 136, 108],
+          [3, 67, 41, 13, 68, 42],
+          [15, 54, 24, 5, 55, 25],
+          [15, 43, 15, 10, 44, 16],
+          // 21
+          [4, 144, 116, 4, 145, 117],
+          [17, 68, 42],
+          [17, 50, 22, 6, 51, 23],
+          [19, 46, 16, 6, 47, 17],
+          // 22
+          [2, 139, 111, 7, 140, 112],
+          [17, 74, 46],
+          [7, 54, 24, 16, 55, 25],
+          [34, 37, 13],
+          // 23
+          [4, 151, 121, 5, 152, 122],
+          [4, 75, 47, 14, 76, 48],
+          [11, 54, 24, 14, 55, 25],
+          [16, 45, 15, 14, 46, 16],
+          // 24
+          [6, 147, 117, 4, 148, 118],
+          [6, 73, 45, 14, 74, 46],
+          [11, 54, 24, 16, 55, 25],
+          [30, 46, 16, 2, 47, 17],
+          // 25
+          [8, 132, 106, 4, 133, 107],
+          [8, 75, 47, 13, 76, 48],
+          [7, 54, 24, 22, 55, 25],
+          [22, 45, 15, 13, 46, 16],
+          // 26
+          [10, 142, 114, 2, 143, 115],
+          [19, 74, 46, 4, 75, 47],
+          [28, 50, 22, 6, 51, 23],
+          [33, 46, 16, 4, 47, 17],
+          // 27
+          [8, 152, 122, 4, 153, 123],
+          [22, 73, 45, 3, 74, 46],
+          [8, 53, 23, 26, 54, 24],
+          [12, 45, 15, 28, 46, 16],
+          // 28
+          [3, 147, 117, 10, 148, 118],
+          [3, 73, 45, 23, 74, 46],
+          [4, 54, 24, 31, 55, 25],
+          [11, 45, 15, 31, 46, 16],
+          // 29
+          [7, 146, 116, 7, 147, 117],
+          [21, 73, 45, 7, 74, 46],
+          [1, 53, 23, 37, 54, 24],
+          [19, 45, 15, 26, 46, 16],
+          // 30
+          [5, 145, 115, 10, 146, 116],
+          [19, 75, 47, 10, 76, 48],
+          [15, 54, 24, 25, 55, 25],
+          [23, 45, 15, 25, 46, 16],
+          // 31
+          [13, 145, 115, 3, 146, 116],
+          [2, 74, 46, 29, 75, 47],
+          [42, 54, 24, 1, 55, 25],
+          [23, 45, 15, 28, 46, 16],
+          // 32
+          [17, 145, 115],
+          [10, 74, 46, 23, 75, 47],
+          [10, 54, 24, 35, 55, 25],
+          [19, 45, 15, 35, 46, 16],
+          // 33
+          [17, 145, 115, 1, 146, 116],
+          [14, 74, 46, 21, 75, 47],
+          [29, 54, 24, 19, 55, 25],
+          [11, 45, 15, 46, 46, 16],
+          // 34
+          [13, 145, 115, 6, 146, 116],
+          [14, 74, 46, 23, 75, 47],
+          [44, 54, 24, 7, 55, 25],
+          [59, 46, 16, 1, 47, 17],
+          // 35
+          [12, 151, 121, 7, 152, 122],
+          [12, 75, 47, 26, 76, 48],
+          [39, 54, 24, 14, 55, 25],
+          [22, 45, 15, 41, 46, 16],
+          // 36
+          [6, 151, 121, 14, 152, 122],
+          [6, 75, 47, 34, 76, 48],
+          [46, 54, 24, 10, 55, 25],
+          [2, 45, 15, 64, 46, 16],
+          // 37
+          [17, 152, 122, 4, 153, 123],
+          [29, 74, 46, 14, 75, 47],
+          [49, 54, 24, 10, 55, 25],
+          [24, 45, 15, 46, 46, 16],
+          // 38
+          [4, 152, 122, 18, 153, 123],
+          [13, 74, 46, 32, 75, 47],
+          [48, 54, 24, 14, 55, 25],
+          [42, 45, 15, 32, 46, 16],
+          // 39
+          [20, 147, 117, 4, 148, 118],
+          [40, 75, 47, 7, 76, 48],
+          [43, 54, 24, 22, 55, 25],
+          [10, 45, 15, 67, 46, 16],
+          // 40
+          [19, 148, 118, 6, 149, 119],
+          [18, 75, 47, 31, 76, 48],
+          [34, 54, 24, 34, 55, 25],
+          [20, 45, 15, 61, 46, 16]
+        ];
+        var qrRSBlock = function(totalCount, dataCount) {
+          var _this2 = {};
+          _this2.totalCount = totalCount;
+          _this2.dataCount = dataCount;
+          return _this2;
+        };
+        var _this = {};
+        var getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
+          switch (errorCorrectionLevel) {
+            case QRErrorCorrectionLevel.L:
+              return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+            case QRErrorCorrectionLevel.M:
+              return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+            case QRErrorCorrectionLevel.Q:
+              return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+            case QRErrorCorrectionLevel.H:
+              return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+            default:
+              return void 0;
+          }
+        };
+        _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
+          var rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
+          if (typeof rsBlock == "undefined") {
+            throw "bad rs block @ typeNumber:" + typeNumber + "/errorCorrectionLevel:" + errorCorrectionLevel;
+          }
+          var length = rsBlock.length / 3;
+          var list = [];
+          for (var i = 0; i < length; i += 1) {
+            var count = rsBlock[i * 3 + 0];
+            var totalCount = rsBlock[i * 3 + 1];
+            var dataCount = rsBlock[i * 3 + 2];
+            for (var j = 0; j < count; j += 1) {
+              list.push(qrRSBlock(totalCount, dataCount));
+            }
+          }
+          return list;
+        };
+        return _this;
+      })();
+      var qrBitBuffer = function() {
+        var _buffer = [];
+        var _length = 0;
+        var _this = {};
+        _this.getBuffer = function() {
+          return _buffer;
+        };
+        _this.getAt = function(index) {
+          var bufIndex = Math.floor(index / 8);
+          return (_buffer[bufIndex] >>> 7 - index % 8 & 1) == 1;
+        };
+        _this.put = function(num, length) {
+          for (var i = 0; i < length; i += 1) {
+            _this.putBit((num >>> length - i - 1 & 1) == 1);
+          }
+        };
+        _this.getLengthInBits = function() {
+          return _length;
+        };
+        _this.putBit = function(bit2) {
+          var bufIndex = Math.floor(_length / 8);
+          if (_buffer.length <= bufIndex) {
+            _buffer.push(0);
+          }
+          if (bit2) {
+            _buffer[bufIndex] |= 128 >>> _length % 8;
+          }
+          _length += 1;
+        };
+        return _this;
+      };
+      var qrNumber = function(data) {
+        var _mode = QRMode.MODE_NUMBER;
+        var _data = data;
+        var _this = {};
+        _this.getMode = function() {
+          return _mode;
+        };
+        _this.getLength = function(buffer) {
+          return _data.length;
+        };
+        _this.write = function(buffer) {
+          var data2 = _data;
+          var i = 0;
+          while (i + 2 < data2.length) {
+            buffer.put(strToNum(data2.substring(i, i + 3)), 10);
+            i += 3;
+          }
+          if (i < data2.length) {
+            if (data2.length - i == 1) {
+              buffer.put(strToNum(data2.substring(i, i + 1)), 4);
+            } else if (data2.length - i == 2) {
+              buffer.put(strToNum(data2.substring(i, i + 2)), 7);
+            }
+          }
+        };
+        var strToNum = function(s) {
+          var num = 0;
+          for (var i = 0; i < s.length; i += 1) {
+            num = num * 10 + chatToNum(s.charAt(i));
+          }
+          return num;
+        };
+        var chatToNum = function(c) {
+          if ("0" <= c && c <= "9") {
+            return c.charCodeAt(0) - "0".charCodeAt(0);
+          }
+          throw "illegal char :" + c;
+        };
+        return _this;
+      };
+      var qrAlphaNum = function(data) {
+        var _mode = QRMode.MODE_ALPHA_NUM;
+        var _data = data;
+        var _this = {};
+        _this.getMode = function() {
+          return _mode;
+        };
+        _this.getLength = function(buffer) {
+          return _data.length;
+        };
+        _this.write = function(buffer) {
+          var s = _data;
+          var i = 0;
+          while (i + 1 < s.length) {
+            buffer.put(
+              getCode(s.charAt(i)) * 45 + getCode(s.charAt(i + 1)),
+              11
+            );
+            i += 2;
+          }
+          if (i < s.length) {
+            buffer.put(getCode(s.charAt(i)), 6);
+          }
+        };
+        var getCode = function(c) {
+          if ("0" <= c && c <= "9") {
+            return c.charCodeAt(0) - "0".charCodeAt(0);
+          } else if ("A" <= c && c <= "Z") {
+            return c.charCodeAt(0) - "A".charCodeAt(0) + 10;
+          } else {
+            switch (c) {
+              case " ":
+                return 36;
+              case "$":
+                return 37;
+              case "%":
+                return 38;
+              case "*":
+                return 39;
+              case "+":
+                return 40;
+              case "-":
+                return 41;
+              case ".":
+                return 42;
+              case "/":
+                return 43;
+              case ":":
+                return 44;
+              default:
+                throw "illegal char :" + c;
+            }
+          }
+        };
+        return _this;
+      };
+      var qr8BitByte = function(data) {
+        var _mode = QRMode.MODE_8BIT_BYTE;
+        var _data = data;
+        var _bytes = qrcode3.stringToBytes(data);
+        var _this = {};
+        _this.getMode = function() {
+          return _mode;
+        };
+        _this.getLength = function(buffer) {
+          return _bytes.length;
+        };
+        _this.write = function(buffer) {
+          for (var i = 0; i < _bytes.length; i += 1) {
+            buffer.put(_bytes[i], 8);
+          }
+        };
+        return _this;
+      };
+      var qrKanji = function(data) {
+        var _mode = QRMode.MODE_KANJI;
+        var _data = data;
+        var stringToBytes = qrcode3.stringToBytesFuncs["SJIS"];
+        if (!stringToBytes) {
+          throw "sjis not supported.";
+        }
+        !(function(c, code) {
+          var test = stringToBytes(c);
+          if (test.length != 2 || (test[0] << 8 | test[1]) != code) {
+            throw "sjis not supported.";
+          }
+        })("\u53CB", 38726);
+        var _bytes = stringToBytes(data);
+        var _this = {};
+        _this.getMode = function() {
+          return _mode;
+        };
+        _this.getLength = function(buffer) {
+          return ~~(_bytes.length / 2);
+        };
+        _this.write = function(buffer) {
+          var data2 = _bytes;
+          var i = 0;
+          while (i + 1 < data2.length) {
+            var c = (255 & data2[i]) << 8 | 255 & data2[i + 1];
+            if (33088 <= c && c <= 40956) {
+              c -= 33088;
+            } else if (57408 <= c && c <= 60351) {
+              c -= 49472;
+            } else {
+              throw "illegal char at " + (i + 1) + "/" + c;
+            }
+            c = (c >>> 8 & 255) * 192 + (c & 255);
+            buffer.put(c, 13);
+            i += 2;
+          }
+          if (i < data2.length) {
+            throw "illegal char at " + (i + 1);
+          }
+        };
+        return _this;
+      };
+      var byteArrayOutputStream = function() {
+        var _bytes = [];
+        var _this = {};
+        _this.writeByte = function(b) {
+          _bytes.push(b & 255);
+        };
+        _this.writeShort = function(i) {
+          _this.writeByte(i);
+          _this.writeByte(i >>> 8);
+        };
+        _this.writeBytes = function(b, off, len) {
+          off = off || 0;
+          len = len || b.length;
+          for (var i = 0; i < len; i += 1) {
+            _this.writeByte(b[i + off]);
+          }
+        };
+        _this.writeString = function(s) {
+          for (var i = 0; i < s.length; i += 1) {
+            _this.writeByte(s.charCodeAt(i));
+          }
+        };
+        _this.toByteArray = function() {
+          return _bytes;
+        };
+        _this.toString = function() {
+          var s = "";
+          s += "[";
+          for (var i = 0; i < _bytes.length; i += 1) {
+            if (i > 0) {
+              s += ",";
+            }
+            s += _bytes[i];
+          }
+          s += "]";
+          return s;
+        };
+        return _this;
+      };
+      var base64EncodeOutputStream = function() {
+        var _buffer = 0;
+        var _buflen = 0;
+        var _length = 0;
+        var _base64 = "";
+        var _this = {};
+        var writeEncoded = function(b) {
+          _base64 += String.fromCharCode(encode(b & 63));
+        };
+        var encode = function(n) {
+          if (n < 0) {
+          } else if (n < 26) {
+            return 65 + n;
+          } else if (n < 52) {
+            return 97 + (n - 26);
+          } else if (n < 62) {
+            return 48 + (n - 52);
+          } else if (n == 62) {
+            return 43;
+          } else if (n == 63) {
+            return 47;
+          }
+          throw "n:" + n;
+        };
+        _this.writeByte = function(n) {
+          _buffer = _buffer << 8 | n & 255;
+          _buflen += 8;
+          _length += 1;
+          while (_buflen >= 6) {
+            writeEncoded(_buffer >>> _buflen - 6);
+            _buflen -= 6;
+          }
+        };
+        _this.flush = function() {
+          if (_buflen > 0) {
+            writeEncoded(_buffer << 6 - _buflen);
+            _buffer = 0;
+            _buflen = 0;
+          }
+          if (_length % 3 != 0) {
+            var padlen = 3 - _length % 3;
+            for (var i = 0; i < padlen; i += 1) {
+              _base64 += "=";
+            }
+          }
+        };
+        _this.toString = function() {
+          return _base64;
+        };
+        return _this;
+      };
+      var base64DecodeInputStream = function(str) {
+        var _str = str;
+        var _pos = 0;
+        var _buffer = 0;
+        var _buflen = 0;
+        var _this = {};
+        _this.read = function() {
+          while (_buflen < 8) {
+            if (_pos >= _str.length) {
+              if (_buflen == 0) {
+                return -1;
+              }
+              throw "unexpected end of file./" + _buflen;
+            }
+            var c = _str.charAt(_pos);
+            _pos += 1;
+            if (c == "=") {
+              _buflen = 0;
+              return -1;
+            } else if (c.match(/^\s$/)) {
+              continue;
+            }
+            _buffer = _buffer << 6 | decode(c.charCodeAt(0));
+            _buflen += 6;
+          }
+          var n = _buffer >>> _buflen - 8 & 255;
+          _buflen -= 8;
+          return n;
+        };
+        var decode = function(c) {
+          if (65 <= c && c <= 90) {
+            return c - 65;
+          } else if (97 <= c && c <= 122) {
+            return c - 97 + 26;
+          } else if (48 <= c && c <= 57) {
+            return c - 48 + 52;
+          } else if (c == 43) {
+            return 62;
+          } else if (c == 47) {
+            return 63;
+          } else {
+            throw "c:" + c;
+          }
+        };
+        return _this;
+      };
+      var gifImage = function(width, height) {
+        var _width = width;
+        var _height = height;
+        var _data = new Array(width * height);
+        var _this = {};
+        _this.setPixel = function(x, y, pixel) {
+          _data[y * _width + x] = pixel;
+        };
+        _this.write = function(out) {
+          out.writeString("GIF87a");
+          out.writeShort(_width);
+          out.writeShort(_height);
+          out.writeByte(128);
+          out.writeByte(0);
+          out.writeByte(0);
+          out.writeByte(0);
+          out.writeByte(0);
+          out.writeByte(0);
+          out.writeByte(255);
+          out.writeByte(255);
+          out.writeByte(255);
+          out.writeString(",");
+          out.writeShort(0);
+          out.writeShort(0);
+          out.writeShort(_width);
+          out.writeShort(_height);
+          out.writeByte(0);
+          var lzwMinCodeSize = 2;
+          var raster = getLZWRaster(lzwMinCodeSize);
+          out.writeByte(lzwMinCodeSize);
+          var offset = 0;
+          while (raster.length - offset > 255) {
+            out.writeByte(255);
+            out.writeBytes(raster, offset, 255);
+            offset += 255;
+          }
+          out.writeByte(raster.length - offset);
+          out.writeBytes(raster, offset, raster.length - offset);
+          out.writeByte(0);
+          out.writeString(";");
+        };
+        var bitOutputStream = function(out) {
+          var _out = out;
+          var _bitLength = 0;
+          var _bitBuffer = 0;
+          var _this2 = {};
+          _this2.write = function(data, length) {
+            if (data >>> length != 0) {
+              throw "length over";
+            }
+            while (_bitLength + length >= 8) {
+              _out.writeByte(255 & (data << _bitLength | _bitBuffer));
+              length -= 8 - _bitLength;
+              data >>>= 8 - _bitLength;
+              _bitBuffer = 0;
+              _bitLength = 0;
+            }
+            _bitBuffer = data << _bitLength | _bitBuffer;
+            _bitLength = _bitLength + length;
+          };
+          _this2.flush = function() {
+            if (_bitLength > 0) {
+              _out.writeByte(_bitBuffer);
+            }
+          };
+          return _this2;
+        };
+        var getLZWRaster = function(lzwMinCodeSize) {
+          var clearCode = 1 << lzwMinCodeSize;
+          var endCode = (1 << lzwMinCodeSize) + 1;
+          var bitLength = lzwMinCodeSize + 1;
+          var table = lzwTable();
+          for (var i = 0; i < clearCode; i += 1) {
+            table.add(String.fromCharCode(i));
+          }
+          table.add(String.fromCharCode(clearCode));
+          table.add(String.fromCharCode(endCode));
+          var byteOut = byteArrayOutputStream();
+          var bitOut = bitOutputStream(byteOut);
+          bitOut.write(clearCode, bitLength);
+          var dataIndex = 0;
+          var s = String.fromCharCode(_data[dataIndex]);
+          dataIndex += 1;
+          while (dataIndex < _data.length) {
+            var c = String.fromCharCode(_data[dataIndex]);
+            dataIndex += 1;
+            if (table.contains(s + c)) {
+              s = s + c;
+            } else {
+              bitOut.write(table.indexOf(s), bitLength);
+              if (table.size() < 4095) {
+                if (table.size() == 1 << bitLength) {
+                  bitLength += 1;
+                }
+                table.add(s + c);
+              }
+              s = c;
+            }
+          }
+          bitOut.write(table.indexOf(s), bitLength);
+          bitOut.write(endCode, bitLength);
+          bitOut.flush();
+          return byteOut.toByteArray();
+        };
+        var lzwTable = function() {
+          var _map = {};
+          var _size = 0;
+          var _this2 = {};
+          _this2.add = function(key2) {
+            if (_this2.contains(key2)) {
+              throw "dup key:" + key2;
+            }
+            _map[key2] = _size;
+            _size += 1;
+          };
+          _this2.size = function() {
+            return _size;
+          };
+          _this2.indexOf = function(key2) {
+            return _map[key2];
+          };
+          _this2.contains = function(key2) {
+            return typeof _map[key2] != "undefined";
+          };
+          return _this2;
+        };
+        return _this;
+      };
+      var createDataURL = function(width, height, getPixel) {
+        var gif = gifImage(width, height);
+        for (var y = 0; y < height; y += 1) {
+          for (var x = 0; x < width; x += 1) {
+            gif.setPixel(x, y, getPixel(x, y));
+          }
+        }
+        var b = byteArrayOutputStream();
+        gif.write(b);
+        var base64 = base64EncodeOutputStream();
+        var bytes = b.toByteArray();
+        for (var i = 0; i < bytes.length; i += 1) {
+          base64.writeByte(bytes[i]);
+        }
+        base64.flush();
+        return "data:image/gif;base64," + base64;
+      };
+      return qrcode3;
+    })();
+    !(function() {
+      qrcode2.stringToBytesFuncs["UTF-8"] = function(s) {
+        function toUTF8Array(str) {
+          var utf8 = [];
+          for (var i = 0; i < str.length; i++) {
+            var charcode = str.charCodeAt(i);
+            if (charcode < 128) utf8.push(charcode);
+            else if (charcode < 2048) {
+              utf8.push(
+                192 | charcode >> 6,
+                128 | charcode & 63
+              );
+            } else if (charcode < 55296 || charcode >= 57344) {
+              utf8.push(
+                224 | charcode >> 12,
+                128 | charcode >> 6 & 63,
+                128 | charcode & 63
+              );
+            } else {
+              i++;
+              charcode = 65536 + ((charcode & 1023) << 10 | str.charCodeAt(i) & 1023);
+              utf8.push(
+                240 | charcode >> 18,
+                128 | charcode >> 12 & 63,
+                128 | charcode >> 6 & 63,
+                128 | charcode & 63
+              );
+            }
+          }
+          return utf8;
+        }
+        return toUTF8Array(s);
+      };
+    })();
+    (function(factory) {
+      if (typeof define === "function" && define.amd) {
+        define([], factory);
+      } else if (typeof exports === "object") {
+        module.exports = factory();
+      }
+    })(function() {
+      return qrcode2;
+    });
+  }
+});
+
 // src/index.tsx
-var import_ui8 = __toESM(require_ui(), 1);
+var import_ui9 = __toESM(require_ui(), 1);
 
 // node_modules/react-icons/lib/iconBase.mjs
 var import_react2 = __toESM(require_react(), 1);
@@ -650,8 +2338,8 @@ var PipOuter = () => {
 };
 
 // src/settings.tsx
-var import_ui7 = __toESM(require_ui(), 1);
-var import_react9 = __toESM(require_react(), 1);
+var import_ui8 = __toESM(require_ui(), 1);
+var import_react10 = __toESM(require_react(), 1);
 
 // src/modals.tsx
 var import_ui3 = __toESM(require_ui(), 1);
@@ -811,9 +2499,316 @@ var TypeModal = ({ closeModal, onSend }) => {
 var showTypeModal = (onSend) => (0, import_ui3.showModal)(/* @__PURE__ */ (0, import_jsx_runtime2.jsx)(TypeModal, { onSend }));
 
 // src/jellyfin.tsx
+var import_ui5 = __toESM(require_ui(), 1);
+var import_react7 = __toESM(require_react(), 1);
+
+// src/whos-watching.tsx
 var import_ui4 = __toESM(require_ui(), 1);
 var import_react6 = __toESM(require_react(), 1);
+var import_qrcode = __toESM(require_qrcode(), 1);
 var import_jsx_runtime3 = __toESM(require_jsx_runtime(), 1);
+var api2 = {
+  overview: callable("who_overview"),
+  setServer: callable("who_set_server"),
+  switchTo: callable("who_switch"),
+  pick: callable("who_pick"),
+  forget: callable("who_forget"),
+  remoteStart: callable("who_remote_start"),
+  remoteStatus: callable("who_remote_status"),
+  remoteStop: callable("who_remote_stop")
+};
+var BADGE = ["#cba6f7", "#f5c2e7", "#89b4fa", "#a6e3a1", "#fab387", "#94e2d5", "#f9e2af", "#b4befe"];
+var badgeColor = (id) => {
+  let h = 0;
+  for (const c of id) h = h * 31 + c.charCodeAt(0) >>> 0;
+  return BADGE[h % BADGE.length];
+};
+var QrCode = ({ value, size = 200 }) => {
+  const qr = (0, import_qrcode.default)(0, "M");
+  qr.addData(value);
+  qr.make();
+  const n = qr.getModuleCount();
+  const m = 2;
+  let d = "";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("svg", { width: size, height: size, viewBox: `0 0 ${n + 2 * m} ${n + 2 * m}`, shapeRendering: "crispEdges", style: { display: "block" }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("rect", { width: "100%", height: "100%", fill: "#fff" }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("path", { d, fill: "#000" })
+  ] });
+};
+var Tile = ({ p, note, onClick }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+  import_ui4.DialogButton,
+  {
+    onClick,
+    style: { width: 150, minWidth: 150, height: 150, padding: 8, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8 },
+    children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        "div",
+        {
+          style: {
+            width: 64,
+            height: 64,
+            borderRadius: "50%",
+            background: badgeColor(p.id),
+            color: "#1e1e2e",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 24,
+            fontWeight: 700
+          },
+          children: p.initials
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 16, maxWidth: 134, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: p.name }),
+      note && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 11, opacity: 0.7, marginTop: -6 }, children: note })
+    ]
+  }
+);
+var Row = ({ children }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.Focusable, { style: { display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }, "flow-children": "horizontal", children });
+var WhoModal = ({ appName, onSignedIn, opts, closeModal }) => {
+  const [ov, setOv] = (0, import_react6.useState)(null);
+  const [view, setView] = (0, import_react6.useState)({ kind: "list" });
+  const [msg, setMsg] = (0, import_react6.useState)("");
+  const [busy, setBusy] = (0, import_react6.useState)(false);
+  const [server, setServer] = (0, import_react6.useState)("");
+  const [name, setName] = (0, import_react6.useState)("");
+  const [pw, setPw] = (0, import_react6.useState)("");
+  const [remote, setRemote] = (0, import_react6.useState)(null);
+  const load2 = async () => {
+    const o = await api2.overview();
+    setOv(o);
+    setServer(o.server);
+    if (!o.server) setView({ kind: "server" });
+    if (o.error) setMsg(o.error);
+  };
+  (0, import_react6.useEffect)(() => {
+    load2().catch((e) => setMsg(String(e?.message ?? e)));
+  }, []);
+  const done = (who) => {
+    try {
+      toaster?.toast({ title: appName, body: `Hi ${who}! You're signed in.` });
+    } catch {
+    }
+    onSignedIn();
+    closeModal?.();
+  };
+  const run = async (fn) => {
+    if (busy) return;
+    setBusy(true);
+    setMsg("");
+    try {
+      await fn();
+    } catch (e) {
+      setMsg(e?.message ?? String(e));
+    }
+    setBusy(false);
+  };
+  (0, import_react6.useEffect)(() => {
+    if (view.kind !== "phone") return;
+    let alive = true;
+    api2.remoteStart().then((r) => alive && setRemote(r));
+    const t = setInterval(async () => {
+      const r = await api2.remoteStatus();
+      if (!alive) return;
+      setRemote(r);
+      if (r.done) {
+        alive = false;
+        done(r.done.name);
+      }
+    }, 1500);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      api2.remoteStop();
+    };
+  }, [view.kind]);
+  const title = { list: opts.question ?? "Who's watching?", server: "Your Jellyfin server", password: "Sign in", phone: "Sign in with your phone", remove: "Remove someone" }[view.kind];
+  const back2 = /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { onClick: () => {
+    setMsg("");
+    setView({ kind: "list" });
+  }, children: "Back" });
+  let body = null;
+  if (!ov) {
+    body = /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { opacity: 0.7 }, children: "Loading\u2026" });
+  } else if (view.kind === "server") {
+    body = /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        import_ui4.TextField,
+        {
+          label: "Server address",
+          description: "The address you use for Jellyfin, for example 192.168.1.20:8096. You only set this once.",
+          value: server,
+          focusOnMount: true,
+          onChange: (e) => setServer(e.target.value)
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Row, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          import_ui4.DialogButton,
+          {
+            disabled: busy,
+            onClick: () => run(async () => {
+              const o = await api2.setServer(server);
+              if (!o.ok) throw new Error(o.error ?? "Couldn't reach that server");
+              setOv(o);
+              setView({ kind: "list" });
+            }),
+            children: busy ? "Checking\u2026" : "Continue"
+          }
+        ),
+        ov.server && back2
+      ] })
+    ] });
+  } else if (view.kind === "list") {
+    const none = !ov.people.length && !ov.users.length;
+    body = /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.Focusable, { style: { display: "flex", gap: 10, flexWrap: "wrap" }, "flow-children": "horizontal", children: [
+        ov.people.map((p) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          Tile,
+          {
+            p,
+            onClick: () => run(async () => {
+              const r = await api2.switchTo(p.id);
+              if (r.ok) return done(r.name || p.name);
+              if (r.expired) {
+                setName(p.name);
+                setPw("");
+                setView({ kind: "password", name: p.name });
+              }
+              throw new Error(r.error ?? "Couldn't switch");
+            })
+          },
+          p.id
+        )),
+        ov.users.map((u) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          Tile,
+          {
+            p: u,
+            note: u.hasPassword ? "New here" : "New here \xB7 no password",
+            onClick: () => {
+              if (!u.hasPassword) {
+                run(async () => {
+                  const r = await api2.pick(u.name, "");
+                  if (!r.ok) throw new Error(r.error ?? "Couldn't sign in");
+                  done(r.name || u.name);
+                });
+              } else {
+                setName(u.name);
+                setPw("");
+                setMsg("");
+                setView({ kind: "password", name: u.name });
+              }
+            }
+          },
+          u.id
+        ))
+      ] }),
+      none && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 13, opacity: 0.8 }, children: "Jellyfin isn't listing anyone (people can be hidden from its sign-in screen). Use your phone, or type a name." }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Row, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { onClick: () => setView({ kind: "phone" }), children: "Sign in with your phone\u2026" }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { onClick: () => {
+          setName("");
+          setPw("");
+          setMsg("");
+          setView({ kind: "password", name: "", typed: true });
+        }, children: "Type a name\u2026" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Row, { children: [
+        ov.people.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { onClick: () => setView({ kind: "remove" }), children: "Remove someone\u2026" }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { onClick: () => setView({ kind: "server" }), children: "Change server\u2026" }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { onClick: closeModal, children: "Close" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 12, opacity: 0.65, marginTop: 12, wordBreak: "break-all" }, children: [
+        ov.serverName ? `${ov.serverName} \xB7 ` : "",
+        ov.server,
+        ". Passwords are never saved: each person's Jellyfin sign-in key stays on this machine, so next time it's one tap."
+      ] })
+    ] });
+  } else if (view.kind === "password") {
+    body = /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+      view.typed ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.TextField, { label: "Jellyfin user name", value: name, focusOnMount: true, onChange: (e) => setName(e.target.value) }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 18, marginBottom: 8 }, children: view.name }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        import_ui4.TextField,
+        {
+          label: "Password",
+          description: "Leave it empty if this account has no password.",
+          bIsPassword: true,
+          value: pw,
+          focusOnMount: !view.typed,
+          onChange: (e) => setPw(e.target.value)
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Row, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          import_ui4.DialogButton,
+          {
+            disabled: busy,
+            onClick: () => run(async () => {
+              const r = await api2.pick(view.typed ? name : view.name, pw);
+              if (!r.ok) throw new Error(r.error ?? "Couldn't sign in");
+              done(r.name || name);
+            }),
+            children: busy ? "Signing in\u2026" : "Sign in"
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { onClick: () => setView({ kind: "phone" }), children: "Type it on my phone instead\u2026" }),
+        back2
+      ] })
+    ] });
+  } else if (view.kind === "phone") {
+    body = /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", gap: 24, alignItems: "flex-start", flexWrap: "wrap" }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 8, maxWidth: 260 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontWeight: 600 }, children: "Scan with your phone's camera" }),
+          remote?.url ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(QrCode, { value: remote.url }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { width: 200, height: 200, opacity: 0.6 }, children: remote ? "" : "Getting ready\u2026" }),
+          remote?.url && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 12, opacity: 0.75, wordBreak: "break-all" }, children: remote.url }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 12, opacity: 0.75 }, children: "Phone must be on the home Wi-Fi. Pick your name and type your password there." })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 8, maxWidth: 280 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontWeight: 600 }, children: "Or use Quick Connect" }),
+          remote?.code ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 44, fontWeight: 700, letterSpacing: 6, color: "#cba6f7" }, children: remote.code }),
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 13, opacity: 0.8 }, children: "In a Jellyfin app where you're already signed in: open your profile, then Quick Connect, and enter this code." })
+          ] }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 13, opacity: 0.8 }, children: remote?.qcNote || (remote ? "Quick Connect isn't available." : "Asking Jellyfin\u2026") }),
+          remote?.code && remote.qcNote && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 12, opacity: 0.7 }, children: remote.qcNote })
+        ] })
+      ] }),
+      remote?.error && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { color: "#f38ba8", marginTop: 8 }, children: remote.error }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 12, opacity: 0.6, marginTop: 8 }, children: "Waiting\u2026 this closes by itself once you're in." }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Row, { children: back2 })
+    ] });
+  } else if (view.kind === "remove") {
+    body = /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 13, opacity: 0.8, marginBottom: 8 }, children: "Tap someone to remove them from this machine. They can sign in again any time." }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.Focusable, { style: { display: "flex", gap: 10, flexWrap: "wrap" }, "flow-children": "horizontal", children: ov.people.map((p) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        Tile,
+        {
+          p,
+          note: "Remove",
+          onClick: () => run(async () => {
+            const o = await api2.forget(p.id);
+            setOv(o);
+            onSignedIn();
+            if (!o.people.length) setView({ kind: "list" });
+          })
+        },
+        p.id
+      )) }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Row, { children: back2 })
+    ] });
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.ModalRoot, { closeModal, onCancel: closeModal, children: [
+    opts.extra,
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 22, fontWeight: 600, marginBottom: 12 }, children: title }),
+    body,
+    msg && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { color: "#f38ba8", marginTop: 10 }, children: msg })
+  ] });
+};
+var showWhosWatching = (appName, onSignedIn, opts = {}) => (0, import_ui4.showModal)(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(WhoModal, { appName, onSignedIn, opts }));
+
+// src/jellyfin.tsx
+var import_jsx_runtime4 = __toESM(require_jsx_runtime(), 1);
 var statusCache = null;
 var statusListeners = /* @__PURE__ */ new Set();
 var refreshStatus = async () => {
@@ -823,8 +2818,8 @@ var refreshStatus = async () => {
   return s;
 };
 var useJfStatus = () => {
-  const [s, set] = (0, import_react6.useState)(statusCache);
-  (0, import_react6.useEffect)(() => {
+  const [s, set] = (0, import_react7.useState)(statusCache);
+  (0, import_react7.useEffect)(() => {
     statusListeners.add(set);
     refreshStatus();
     return () => {
@@ -859,53 +2854,13 @@ var playJellyfin = async (itemId, opts = {}) => {
   if (!r.ok) notify(r.error ?? "Couldn't start playing");
   nowListeners.forEach((l) => l());
 };
-var SetupModal = ({ closeModal }) => {
+var HidePip = () => {
   useHidePip();
-  const [server, setServer] = (0, import_react6.useState)(statusCache?.server ?? "");
-  const [user, setUser] = (0, import_react6.useState)(statusCache?.user ?? "");
-  const [pw, setPw] = (0, import_react6.useState)("");
-  const [msg, setMsg] = (0, import_react6.useState)("");
-  const [busy, setBusy] = (0, import_react6.useState)(false);
-  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
-    import_ui4.ConfirmModal,
-    {
-      closeModal,
-      strTitle: "Set up Jellyfin",
-      strOKButtonText: busy ? "Signing in\u2026" : "Sign in",
-      bOKDisabled: busy,
-      onOK: async () => {
-        setBusy(true);
-        setMsg("");
-        const r = await jfLogin(server, user, pw);
-        setBusy(false);
-        if (r.ok && r.ready) {
-          statusCache = r;
-          statusListeners.forEach((l) => l(r));
-          notify(`Signed in to ${r.serverName || "Jellyfin"} as ${r.user}`);
-          closeModal?.();
-        } else {
-          setMsg(r.error ?? "Couldn't sign in");
-        }
-      },
-      children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-          import_ui4.TextField,
-          {
-            label: "Server address",
-            description: "For example 192.168.1.20:8096",
-            value: server,
-            focusOnMount: true,
-            onChange: (e) => setServer(e.target.value)
-          }
-        ),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.TextField, { label: "User name", value: user, onChange: (e) => setUser(e.target.value) }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.TextField, { label: "Password", bIsPassword: true, value: pw, onChange: (e) => setPw(e.target.value) }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 13, opacity: 0.75, marginTop: 8 }, children: msg || "Your password isn't saved. Couch PiP keeps only Jellyfin's sign-in key, on this device." })
-      ]
-    }
-  );
+  return null;
 };
-var showJellyfinSetup = () => (0, import_ui4.showModal)(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(SetupModal, {}));
+var showJellyfinSetup = () => showWhosWatching("Couch PiP", () => {
+  refreshStatus();
+}, { question: "Who's watching?", extra: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(HidePip, {}) });
 var HOME = {
   movies: {
     title: "Movies",
@@ -927,8 +2882,8 @@ var HOME = {
 var CONTAINERS = /* @__PURE__ */ new Set(["MusicAlbum", "MusicArtist", "Playlist", "Series", "Season", "BoxSet", "Folder", "CollectionFolder"]);
 var ResumeModal = ({ closeModal, item, context }) => {
   useHidePip();
-  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-    import_ui4.ConfirmModal,
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+    import_ui5.ConfirmModal,
     {
       closeModal,
       strTitle: item.name,
@@ -946,11 +2901,11 @@ var ResumeModal = ({ closeModal, item, context }) => {
 var BrowserModal = ({ closeModal, section }) => {
   useHidePip();
   const home = HOME[section];
-  const [stack, setStack] = (0, import_react6.useState)([]);
-  const [items, setItems] = (0, import_react6.useState)([]);
-  const [total, setTotal] = (0, import_react6.useState)(0);
-  const [msg, setMsg] = (0, import_react6.useState)("");
-  const [term, setTerm] = (0, import_react6.useState)("");
+  const [stack, setStack] = (0, import_react7.useState)([]);
+  const [items, setItems] = (0, import_react7.useState)([]);
+  const [total, setTotal] = (0, import_react7.useState)(0);
+  const [msg, setMsg] = (0, import_react7.useState)("");
+  const [term, setTerm] = (0, import_react7.useState)("");
   const top = stack[stack.length - 1];
   const load2 = async (sc, start = 0) => {
     setMsg("Loading\u2026");
@@ -963,7 +2918,7 @@ var BrowserModal = ({ closeModal, section }) => {
     setTotal(r.total ?? 0);
     setMsg(r.items?.length || start ? "" : "Nothing here yet.");
   };
-  (0, import_react6.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     if (top) load2(top);
     else {
       setItems([]);
@@ -985,7 +2940,7 @@ var BrowserModal = ({ closeModal, section }) => {
     const context = top?.view === "children" && top.parent && it.type !== "Movie" ? top.parent : "";
     if ((it.type === "Movie" || it.type === "Episode") && it.resume > 30) {
       closeModal?.();
-      (0, import_ui4.showModal)(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(ResumeModal, { item: it, context }));
+      (0, import_ui5.showModal)(/* @__PURE__ */ (0, import_jsx_runtime4.jsx)(ResumeModal, { item: it, context }));
       return;
     }
     play(it.id, { context });
@@ -994,34 +2949,34 @@ var BrowserModal = ({ closeModal, section }) => {
   const label = (it) => {
     const extra = it.type === "Episode" && it.played ? " \u2713" : "";
     const resume = it.resume > 30 && it.runtime ? ` \xB7 ${Math.round(it.resume / it.runtime * 100)}% watched` : "";
-    return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 15, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: [
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontSize: 15, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: [
         it.name,
         extra
       ] }),
-      (it.sub || resume) && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 12, opacity: 0.7 }, children: [
+      (it.sub || resume) && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontSize: 12, opacity: 0.7 }, children: [
         it.sub,
         resume
       ] })
     ] });
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.ModalRoot, { closeModal, onCancel: pop, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 22, fontWeight: 600, marginBottom: 12 }, children: top ? top.title : home.title }),
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.Focusable, { style: { display: "flex", flexDirection: "column", maxHeight: "62vh", overflowY: "auto" }, children: [
-      stack.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: row, onClick: pop, children: "\u2039 Back" }),
-      !top && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-        home.entries.map((e) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: row, onClick: () => push(e.screen), children: e.label }, e.label)),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", gap: 8, alignItems: "flex-end", marginTop: 6 }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { flexGrow: 1 }, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-            import_ui4.TextField,
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.ModalRoot, { closeModal, onCancel: pop, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: 22, fontWeight: 600, marginBottom: 12 }, children: top ? top.title : home.title }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.Focusable, { style: { display: "flex", flexDirection: "column", maxHeight: "62vh", overflowY: "auto" }, children: [
+      stack.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: row, onClick: pop, children: "\u2039 Back" }),
+      !top && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        home.entries.map((e) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: row, onClick: () => push(e.screen), children: e.label }, e.label)),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", gap: 8, alignItems: "flex-end", marginTop: 6 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { flexGrow: 1 }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            import_ui5.TextField,
             {
               label: "Search",
               value: term,
               onChange: (e) => setTerm(e.target.value)
             }
           ) }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-            import_ui4.DialogButton,
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            import_ui5.DialogButton,
             {
               style: { width: 110, minWidth: 0 },
               onClick: () => term.trim() && push({ title: `\u201C${term.trim()}\u201D`, view: "search", term }),
@@ -1030,21 +2985,21 @@ var BrowserModal = ({ closeModal, section }) => {
           )
         ] })
       ] }),
-      top?.playable && items.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.Focusable, { style: { display: "flex", gap: 8, marginBottom: 6 }, "flow-children": "horizontal", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: { flexGrow: 1 }, onClick: () => play(top.playable.id), children: top.playable.label }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: { flexGrow: 1 }, onClick: () => play(top.playable.id, { shuffle: true }), children: "Shuffle" })
+      top?.playable && items.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.Focusable, { style: { display: "flex", gap: 8, marginBottom: 6 }, "flow-children": "horizontal", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: { flexGrow: 1 }, onClick: () => play(top.playable.id), children: top.playable.label }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: { flexGrow: 1 }, onClick: () => play(top.playable.id, { shuffle: true }), children: "Shuffle" })
       ] }),
-      top && items.map((it) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: row, onClick: () => open(it), children: label(it) }, it.id)),
-      top && items.length < total && !msg && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.DialogButton, { style: row, onClick: () => load2(top, items.length), children: [
+      top && items.map((it) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: row, onClick: () => open(it), children: label(it) }, it.id)),
+      top && items.length < total && !msg && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.DialogButton, { style: row, onClick: () => load2(top, items.length), children: [
         "Show more (",
         total - items.length,
         ")"
       ] })
     ] }),
-    msg && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { opacity: 0.7, fontSize: 14, marginTop: 8 }, children: msg })
+    msg && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { opacity: 0.7, fontSize: 14, marginTop: 8 }, children: msg })
   ] });
 };
-var showJellyfinBrowser = (section) => (0, import_ui4.showModal)(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(BrowserModal, { section }));
+var showJellyfinBrowser = (section) => (0, import_ui5.showModal)(/* @__PURE__ */ (0, import_jsx_runtime4.jsx)(BrowserModal, { section }));
 var isJfPage = (url) => /#couchpip-(music|video)$/.test(url);
 var openTogetherPage = async () => {
   const cur = getState().url;
@@ -1059,10 +3014,10 @@ var openTogetherPage = async () => {
 };
 var TogetherModal = ({ closeModal }) => {
   useHidePip();
-  const [groups, setGroups] = (0, import_react6.useState)([]);
-  const [info, setInfo] = (0, import_react6.useState)(null);
-  const [name, setName] = (0, import_react6.useState)("Movie night");
-  const [msg, setMsg] = (0, import_react6.useState)("Connecting\u2026");
+  const [groups, setGroups] = (0, import_react7.useState)([]);
+  const [info, setInfo] = (0, import_react7.useState)(null);
+  const [name, setName] = (0, import_react7.useState)("Movie night");
+  const [msg, setMsg] = (0, import_react7.useState)("Connecting\u2026");
   const refresh = async () => {
     const i = await jfTogether("info", "", "");
     if (i.ok) setInfo(i.result);
@@ -1072,7 +3027,7 @@ var TogetherModal = ({ closeModal }) => {
       setMsg("");
     } else setMsg(r.error ?? "Couldn't reach the server");
   };
-  (0, import_react6.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     let timer = null;
     (async () => {
       const u = await openTogetherPage();
@@ -1101,20 +3056,20 @@ var TogetherModal = ({ closeModal }) => {
   };
   const row = { width: "100%", marginBottom: 6, textAlign: "left", padding: "8px 12px" };
   const inGroup = info?.group;
-  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.ModalRoot, { closeModal, onCancel: closeModal, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 22, fontWeight: 600, marginBottom: 6 }, children: "Watch together" }),
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 13, opacity: 0.75, marginBottom: 12 }, children: "Everyone in a group sees the same thing at the same moment, and anyone can pause, skip or pick what's next. Friends join from their own Jellyfin app or website with SyncPlay." }),
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.Focusable, { style: { display: "flex", flexDirection: "column", maxHeight: "56vh", overflowY: "auto" }, children: [
-      inGroup && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 15, marginBottom: 8 }, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.ModalRoot, { closeModal, onCancel: closeModal, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: 22, fontWeight: 600, marginBottom: 6 }, children: "Watch together" }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: 13, opacity: 0.75, marginBottom: 12 }, children: "Everyone in a group sees the same thing at the same moment, and anyone can pause, skip or pick what's next. Friends join from their own Jellyfin app or website with SyncPlay." }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.Focusable, { style: { display: "flex", flexDirection: "column", maxHeight: "56vh", overflowY: "auto" }, children: [
+      inGroup && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontSize: 15, marginBottom: 8 }, children: [
           "In ",
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("b", { children: inGroup.name }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("b", { children: inGroup.name }),
           " with ",
           info.people.join(", ") || "just you",
           info.state ? ` \xB7 ${info.state.toLowerCase()}` : ""
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-          import_ui4.DialogButton,
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          import_ui5.DialogButton,
           {
             style: row,
             onClick: () => {
@@ -1124,8 +3079,8 @@ var TogetherModal = ({ closeModal }) => {
             children: "Pick a movie for everyone\u2026"
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-          import_ui4.DialogButton,
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          import_ui5.DialogButton,
           {
             style: row,
             onClick: () => {
@@ -1135,41 +3090,41 @@ var TogetherModal = ({ closeModal }) => {
             children: "Pick a show for everyone\u2026"
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: row, onClick: () => act("leave"), children: "Leave the group" })
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: row, onClick: () => act("leave"), children: "Leave the group" })
       ] }),
-      !inGroup && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-        groups.map((g) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.DialogButton, { style: row, onClick: () => act("join", g.id), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 15, fontWeight: 600 }, children: [
+      !inGroup && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        groups.map((g) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.DialogButton, { style: row, onClick: () => act("join", g.id), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontSize: 15, fontWeight: 600 }, children: [
             "Join ",
             g.name
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 12, opacity: 0.7 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontSize: 12, opacity: 0.7 }, children: [
             g.people.join(", ") || "Nobody yet",
             " \xB7 ",
             g.state.toLowerCase()
           ] })
         ] }, g.id)),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", gap: 8, alignItems: "flex-end", marginTop: 6 }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { flexGrow: 1 }, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-            import_ui4.TextField,
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", gap: 8, alignItems: "flex-end", marginTop: 6 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { flexGrow: 1 }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            import_ui5.TextField,
             {
               label: "New group name",
               value: name,
               onChange: (e) => setName(e.target.value)
             }
           ) }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: { width: 150, minWidth: 0 }, onClick: () => act("create", name.trim() || "Movie night"), children: "Start group" })
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: { width: 150, minWidth: 0 }, onClick: () => act("create", name.trim() || "Movie night"), children: "Start group" })
         ] })
       ] })
     ] }),
-    (msg || info?.note) && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { opacity: 0.7, fontSize: 14, marginTop: 8 }, children: msg || info?.note })
+    (msg || info?.note) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { opacity: 0.7, fontSize: 14, marginTop: 8 }, children: msg || info?.note })
   ] });
 };
-var showTogether = () => (0, import_ui4.showModal)(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(TogetherModal, {}));
+var showTogether = () => (0, import_ui5.showModal)(/* @__PURE__ */ (0, import_jsx_runtime4.jsx)(TogetherModal, {}));
 var nowListeners = /* @__PURE__ */ new Set();
 var NowPlaying = () => {
-  const [now, setNow] = (0, import_react6.useState)(null);
-  (0, import_react6.useEffect)(() => {
+  const [now, setNow] = (0, import_react7.useState)(null);
+  (0, import_react7.useEffect)(() => {
     let stop = false;
     const tick = async () => {
       if (getState().viewMode === 3 /* Closed */ || !/#couchpip-(music|video)$/.test(getState().url)) {
@@ -1198,81 +3153,82 @@ var NowPlaying = () => {
     setNow(r.ok && r.result ? r.result : null);
   };
   const btn = { minWidth: 0, flex: 1, padding: "6px 0", display: "flex", justifyContent: "center" };
-  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-    together && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 12, padding: "0 4px", color: "#cba6f7" }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaUserFriends, { style: { marginRight: 6 } }),
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+    together && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontSize: 12, padding: "0 4px", color: "#cba6f7" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(FaUserFriends, { style: { marginRight: 6 } }),
       "Together in ",
       together.group.name,
       ": ",
       together.people.join(", "),
       together.note ? ` \xB7 ${together.note}` : ""
     ] }) }),
-    now.kind && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 13, lineHeight: 1.35, padding: "0 4px" }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: now.title }),
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { opacity: 0.7 }, children: [
+    now.kind && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontSize: 13, lineHeight: 1.35, padding: "0 4px" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: now.title }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { opacity: 0.7 }, children: [
         now.sub ? `${now.sub} \xB7 ` : "",
         time(now.pos ?? 0),
         " / ",
         time(now.dur ?? 0),
         (now.count ?? 0) > 1 ? ` \xB7 ${(now.index ?? 0) + 1} of ${now.count}` : ""
       ] }),
-      now.told && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontSize: 11, opacity: now.told.endsWith("OK") ? 0.5 : 0.9, color: now.told.endsWith("OK") ? void 0 : "#f38ba8" }, children: [
+      now.told && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontSize: 11, opacity: now.told.endsWith("OK") ? 0.5 : 0.9, color: now.told.endsWith("OK") ? void 0 : "#f38ba8" }, children: [
         "Told Jellyfin: ",
         now.told
       ] })
     ] }) }),
-    now.kind && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.Focusable, { style: { display: "flex", gap: 6 }, "flow-children": "horizontal", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: btn, onClick: () => act("prev"), children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaStepBackward, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: btn, onClick: () => act("toggle"), children: now.playing ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaPause, {}) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaPlay, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: btn, onClick: () => act("next"), children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaStepForward, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: btn, onClick: () => act("stop"), children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaStop, {}) })
+    now.kind && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.Focusable, { style: { display: "flex", gap: 6 }, "flow-children": "horizontal", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: btn, onClick: () => act("prev"), children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(FaStepBackward, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: btn, onClick: () => act("toggle"), children: now.playing ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(FaPause, {}) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(FaPlay, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: btn, onClick: () => act("next"), children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(FaStepForward, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: btn, onClick: () => act("stop"), children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(FaStop, {}) })
     ] }) }),
-    now.kind && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.Focusable, { style: { display: "flex", gap: 6, alignItems: "center" }, "flow-children": "horizontal", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: btn, onClick: () => act("volDown"), children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaVolumeDown, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { flex: 1, textAlign: "center", fontSize: 13, color: (now.volume ?? 100) > 100 ? "#cba6f7" : void 0 }, children: [
+    now.kind && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.Focusable, { style: { display: "flex", gap: 6, alignItems: "center" }, "flow-children": "horizontal", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: btn, onClick: () => act("volDown"), children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(FaVolumeDown, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { flex: 1, textAlign: "center", fontSize: 13, color: (now.volume ?? 100) > 100 ? "#cba6f7" : void 0 }, children: [
         now.volume ?? 100,
         "%",
         (now.volume ?? 100) > 100 ? " boost" : ""
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.DialogButton, { style: btn, onClick: () => act("volUp"), children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaVolumeUp, {}) })
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.DialogButton, { style: btn, onClick: () => act("volUp"), children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(FaVolumeUp, {}) })
     ] }) }),
-    now.error && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { fontSize: 12, opacity: 0.75, padding: "0 4px" }, children: now.error }) })
+    now.error && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: 12, opacity: 0.75, padding: "0 4px" }, children: now.error }) })
   ] });
 };
 var JellyfinSection = () => {
   const st = useJfStatus();
   if (!st) return null;
   if (!st.ready) {
-    return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSection, { title: "Jellyfin", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.ButtonItem, { layout: "below", description: "Play your movies and shows in the picture", onClick: showJellyfinSetup, children: "Set up Jellyfin\u2026" }) }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSection, { title: "Jellyfin", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.ButtonItem, { layout: "below", description: "Play your movies and shows in the picture", onClick: showJellyfinSetup, children: "Who's watching?" }) }) });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.PanelSection, { title: "Jellyfin", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(NowPlaying, {}),
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.ButtonItem, { layout: "below", onClick: () => showJellyfinBrowser("movies"), children: "Movies\u2026" }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.ButtonItem, { layout: "below", onClick: () => showJellyfinBrowser("shows"), children: "TV shows\u2026" }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_ui4.ButtonItem, { layout: "below", description: "Watch in sync with a friend (Jellyfin SyncPlay)", onClick: showTogether, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FaUserFriends, { style: { marginRight: 8 } }),
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.PanelSection, { title: "Jellyfin", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(NowPlaying, {}),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.ButtonItem, { layout: "below", onClick: () => showJellyfinBrowser("movies"), children: "Movies\u2026" }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.ButtonItem, { layout: "below", onClick: () => showJellyfinBrowser("shows"), children: "TV shows\u2026" }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_ui5.ButtonItem, { layout: "below", description: "Watch in sync with a friend (Jellyfin SyncPlay)", onClick: showTogether, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(FaUserFriends, { style: { marginRight: 8 } }),
       "Watch together\u2026"
     ] }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_ui4.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-      import_ui4.ButtonItem,
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      import_ui5.ButtonItem,
       {
         layout: "below",
-        description: `${st.user} on ${st.serverName || st.server}`,
+        description: `Watching as ${st.user} on ${st.serverName || st.server}`,
         onClick: async () => {
           const r = await jfLogout();
           statusCache = r;
           statusListeners.forEach((l) => l(r));
+          showJellyfinSetup();
         },
-        children: "Sign out of Jellyfin"
+        children: "Switch person\u2026"
       }
     ) })
   ] });
 };
 
 // src/remote.tsx
-var import_ui5 = __toESM(require_ui(), 1);
-var import_react7 = __toESM(require_react(), 1);
-var import_jsx_runtime4 = __toESM(require_jsx_runtime(), 1);
+var import_ui6 = __toESM(require_ui(), 1);
+var import_react8 = __toESM(require_react(), 1);
+var import_jsx_runtime5 = __toESM(require_jsx_runtime(), 1);
 var GUIDE = [
   ["D-pad", "Move highlight"],
   ["A", "Select / click"],
@@ -1330,7 +3286,7 @@ var SRC_LEFT_PAD = 1;
 var SRC_RIGHT_PAD = 2;
 var SRC_RIGHT_STICK = 12;
 var usePadMouse = () => {
-  (0, import_react7.useEffect)(() => {
+  (0, import_react8.useEffect)(() => {
     const acc = { dx: 0, dy: 0, wheel: 0, click: false };
     let right = null;
     let left = null;
@@ -1509,13 +3465,13 @@ var clickAtCursor = () => {
   });
 };
 var PadReadout = () => {
-  const [, tick] = (0, import_react7.useState)(0);
-  (0, import_react7.useEffect)(() => {
+  const [, tick] = (0, import_react8.useState)(0);
+  (0, import_react8.useEffect)(() => {
     const t = setInterval(() => tick((n) => n + 1), 500);
     return () => clearInterval(t);
   }, []);
   const p = padStats;
-  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontSize: 11, opacity: 0.55, marginTop: 4, fontFamily: "monospace", wordBreak: "break-all" }, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { fontSize: 11, opacity: 0.55, marginTop: 4, fontFamily: "monospace", wordBreak: "break-all" }, children: [
     p.hid ? `controller: ${p.hid.devices} dev \xB7 ${p.hid.reports} reports \xB7 ${p.hid.touches} touch \xB7 ${p.hid.sent} sent${p.hid.error ? " \xB7 " + p.hid.error : ""} \xB7 ` : "controller: \u2026 \xB7 ",
     "input: ",
     p.api || "\u2026",
@@ -1541,10 +3497,10 @@ var PadReadout = () => {
   ] });
 };
 var RemoteModal = ({ closeModal }) => {
-  const [status2, setStatus] = (0, import_react7.useState)("Connecting to the page\u2026");
-  const busy = (0, import_react7.useRef)(false);
-  const guideRef = (0, import_react7.useRef)(null);
-  (0, import_react7.useEffect)(() => {
+  const [status2, setStatus] = (0, import_react8.useState)("Connecting to the page\u2026");
+  const busy = (0, import_react8.useRef)(false);
+  const guideRef = (0, import_react8.useRef)(null);
+  (0, import_react8.useEffect)(() => {
     const measure = () => {
       const top = guideRef.current?.getBoundingClientRect().top;
       if (top && top > 0 && Math.abs(top - (getState().remoteGuideTop ?? 0)) > 2) {
@@ -1559,7 +3515,7 @@ var RemoteModal = ({ closeModal }) => {
     };
   }, []);
   usePadMouse();
-  (0, import_react7.useEffect)(() => {
+  (0, import_react8.useEffect)(() => {
     setState((s) => ({
       previousMode: s.viewMode === 4 /* Remote */ || s.viewMode === 3 /* Closed */ ? 2 /* Picture */ : s.viewMode,
       viewMode: 4 /* Remote */,
@@ -1592,40 +3548,40 @@ var RemoteModal = ({ closeModal }) => {
   });
   const onButtonDown = (e) => {
     switch (e.detail.button) {
-      case import_ui5.GamepadButton.DIR_UP:
+      case import_ui6.GamepadButton.DIR_UP:
         run(() => nav("up"));
         break;
-      case import_ui5.GamepadButton.DIR_DOWN:
+      case import_ui6.GamepadButton.DIR_DOWN:
         run(() => nav("down"));
         break;
-      case import_ui5.GamepadButton.DIR_LEFT:
+      case import_ui6.GamepadButton.DIR_LEFT:
         run(() => nav("left"));
         break;
-      case import_ui5.GamepadButton.DIR_RIGHT:
+      case import_ui6.GamepadButton.DIR_RIGHT:
         run(() => nav("right"));
         break;
-      case import_ui5.GamepadButton.SECONDARY:
+      case import_ui6.GamepadButton.SECONDARY:
         run(() => media("toggle", 0));
         break;
-      case import_ui5.GamepadButton.OPTIONS:
+      case import_ui6.GamepadButton.OPTIONS:
         typeText();
         break;
-      case import_ui5.GamepadButton.BUMPER_LEFT:
+      case import_ui6.GamepadButton.BUMPER_LEFT:
         run(() => media("seek", -10));
         break;
-      case import_ui5.GamepadButton.BUMPER_RIGHT:
+      case import_ui6.GamepadButton.BUMPER_RIGHT:
         run(() => media("seek", 10));
         break;
-      case import_ui5.GamepadButton.TRIGGER_LEFT:
+      case import_ui6.GamepadButton.TRIGGER_LEFT:
         run(() => changeVolume(-0.1));
         break;
-      case import_ui5.GamepadButton.TRIGGER_RIGHT:
+      case import_ui6.GamepadButton.TRIGGER_RIGHT:
         run(() => changeVolume(0.1));
         break;
-      case import_ui5.GamepadButton.SELECT:
+      case import_ui6.GamepadButton.SELECT:
         run(() => back());
         break;
-      case import_ui5.GamepadButton.START:
+      case import_ui6.GamepadButton.START:
         run(() => media("fill", 0));
         break;
       case 22:
@@ -1633,7 +3589,7 @@ var RemoteModal = ({ closeModal }) => {
         clickAtCursor();
         break;
       default:
-        if (e.detail.button > import_ui5.GamepadButton.CANCEL) {
+        if (e.detail.button > import_ui6.GamepadButton.CANCEL) {
           padStats.buttons = [...padStats.buttons.slice(-5), e.detail.button];
         }
         return;
@@ -1643,8 +3599,8 @@ var RemoteModal = ({ closeModal }) => {
     const r = await run(() => click(), (res) => res === "editable" ? "Text box selected" : res);
     if (r?.ok && r.result === "editable") typeText();
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_ui5.ModalRoot, { closeModal, onCancel: closeModal, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-    import_ui5.Focusable,
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.ModalRoot, { closeModal, onCancel: closeModal, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+    import_ui6.Focusable,
     {
       noFocusRing: true,
       onActivate,
@@ -1654,24 +3610,24 @@ var RemoteModal = ({ closeModal }) => {
       onSecondaryActionDescription: "Play / pause",
       onOptionsActionDescription: "Type",
       style: { height: "68vh", display: "flex", flexDirection: "column", justifyContent: "flex-end" },
-      children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { ref: guideRef, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: 15, marginBottom: 6, color: "#dcdedf" }, children: status2 }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { display: "flex", flexWrap: "wrap", gap: "2px 14px", fontSize: 12, opacity: 0.75 }, children: GUIDE.map(([button, action]) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("b", { children: button }),
+      children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { ref: guideRef, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: 15, marginBottom: 6, color: "#dcdedf" }, children: status2 }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { display: "flex", flexWrap: "wrap", gap: "2px 14px", fontSize: 12, opacity: 0.75 }, children: GUIDE.map(([button, action]) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("b", { children: button }),
           " ",
           action
         ] }, button)) }),
-        getState().showDiagnostics && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(PadReadout, {})
+        getState().showDiagnostics && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(PadReadout, {})
       ] })
     }
   ) });
 };
-var showRemote = () => (0, import_ui5.showModal)(/* @__PURE__ */ (0, import_jsx_runtime4.jsx)(RemoteModal, {}));
+var showRemote = () => (0, import_ui6.showModal)(/* @__PURE__ */ (0, import_jsx_runtime5.jsx)(RemoteModal, {}));
 
 // src/forgejo.tsx
-var import_ui6 = __toESM(require_ui(), 1);
-var import_react8 = __toESM(require_react(), 1);
-var import_jsx_runtime5 = __toESM(require_jsx_runtime(), 1);
+var import_ui7 = __toESM(require_ui(), 1);
+var import_react9 = __toESM(require_react(), 1);
+var import_jsx_runtime6 = __toESM(require_jsx_runtime(), 1);
 var checkCall = callable("forgejo_check");
 var getSettingsCall = callable("forgejo_get_settings");
 var setSettingsCall = callable(
@@ -1682,8 +3638,8 @@ var checking = false;
 var listeners2 = /* @__PURE__ */ new Set();
 var emit = () => listeners2.forEach((l) => l());
 var useForgejo = () => {
-  const [, force] = (0, import_react8.useState)(0);
-  (0, import_react8.useEffect)(() => {
+  const [, force] = (0, import_react9.useState)(0);
+  (0, import_react9.useEffect)(() => {
     const l = () => force((n) => n + 1);
     listeners2.add(l);
     return () => {
@@ -1713,7 +3669,7 @@ var installForgejoUpdate = (name, u) => {
 };
 var inGame = () => {
   try {
-    return !!import_ui6.Router.MainRunningApp;
+    return !!import_ui7.Router.MainRunningApp;
   } catch {
     return false;
   }
@@ -1744,11 +3700,11 @@ var startForgejoChecks = () => {
   };
 };
 var ServerModal = ({ closeModal, initial }) => {
-  const [url, setUrl] = (0, import_react8.useState)(initial.url);
-  const [owner, setOwner] = (0, import_react8.useState)(initial.owner);
-  const [error, setError] = (0, import_react8.useState)("");
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
-    import_ui6.ConfirmModal,
+  const [url, setUrl] = (0, import_react9.useState)(initial.url);
+  const [owner, setOwner] = (0, import_react9.useState)(initial.owner);
+  const [error, setError] = (0, import_react9.useState)("");
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
+    import_ui7.ConfirmModal,
     {
       strTitle: "Forgejo server",
       strOKButtonText: "Save",
@@ -1764,33 +3720,33 @@ var ServerModal = ({ closeModal, initial }) => {
         checkForgejo();
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { marginBottom: 8 }, children: "Shared by all your plugins. The repos need to be public on Forgejo." }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.TextField, { label: "Address", description: "e.g. http://192.168.1.10:3000", value: url, onChange: (e) => setUrl(e.target.value) }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.TextField, { label: "Owner", description: "Forgejo user or org that holds the plugin repos", value: owner, onChange: (e) => setOwner(e.target.value) }),
-        error && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { color: "#f38ba8", marginTop: 8 }, children: error })
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { marginBottom: 8 }, children: "Shared by all your plugins. The repos need to be public on Forgejo." }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.TextField, { label: "Address", description: "e.g. http://192.168.1.10:3000", value: url, onChange: (e) => setUrl(e.target.value) }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.TextField, { label: "Owner", description: "Forgejo user or org that holds the plugin repos", value: owner, onChange: (e) => setOwner(e.target.value) }),
+        error && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { color: "#f38ba8", marginTop: 8 }, children: error })
       ]
     }
   );
 };
 var openServerModal = async () => {
   const initial = await getSettingsCall();
-  (0, import_ui6.showModal)(/* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ServerModal, { initial }));
+  (0, import_ui7.showModal)(/* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ServerModal, { initial }));
 };
 var ForgejoUpdatesSection = () => {
   const { status: s, checking: busy } = useForgejo();
-  (0, import_react8.useEffect)(() => {
+  (0, import_react9.useEffect)(() => {
     if (!status) checkForgejo();
   }, []);
   const line = busy ? "Checking\u2026" : !s ? "" : s.error ? s.error : s.update ? `${s.update.version} is ready` : s.latest ? "Up to date" : "";
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.PanelSection, { title: "Updates", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.Field, { label: `Version ${s?.current ?? ""}`, description: line }) }),
-    s?.update && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_ui6.ButtonItem, { layout: "below", onClick: () => installForgejoUpdate(s.name, s.update), children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { title: "Updates", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.Field, { label: `Version ${s?.current ?? ""}`, description: line }) }),
+    s?.update && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.ButtonItem, { layout: "below", onClick: () => installForgejoUpdate(s.name, s.update), children: [
       "\u2B06 Update to ",
       s.update.version
     ] }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.ButtonItem, { layout: "below", disabled: busy, onClick: () => checkForgejo(), children: "Check for updates" }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      import_ui6.ToggleField,
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.ButtonItem, { layout: "below", disabled: busy, onClick: () => checkForgejo(), children: "Check for updates" }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      import_ui7.ToggleField,
       {
         label: "Update automatically",
         description: "Opens Decky's install prompt when a new version is found (not during a game)",
@@ -1801,12 +3757,12 @@ var ForgejoUpdatesSection = () => {
         }
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_ui6.ButtonItem, { layout: "below", onClick: openServerModal, children: "Forgejo server\u2026" }) })
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.ButtonItem, { layout: "below", onClick: openServerModal, children: "Forgejo server\u2026" }) })
   ] });
 };
 
 // src/settings.tsx
-var import_jsx_runtime6 = __toESM(require_jsx_runtime(), 1);
+var import_jsx_runtime7 = __toESM(require_jsx_runtime(), 1);
 var nearestIndex = (list, v) => list.reduce((best, item, i) => Math.abs(item.value - v) < Math.abs(list[best].value - v) ? i : best, 0);
 var GRID = [
   [7 /* TopLeft */, 0 /* Top */, 1 /* TopRight */],
@@ -1817,13 +3773,13 @@ var PositionGrid = () => {
   const s = useStore();
   const [fx, fy] = placeOf(s);
   const current = spotAt(fx, fy);
-  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: { width: "100%" }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: { fontSize: 14, marginBottom: 6 }, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: { width: "100%" }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: { fontSize: 14, marginBottom: 6 }, children: [
       "Position: ",
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("b", { children: current !== null ? POSITION_LABELS[current] : "Custom" })
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("b", { children: current !== null ? POSITION_LABELS[current] : "Custom" })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-      import_ui7.Focusable,
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      import_ui8.Focusable,
       {
         "flow-children": "grid",
         style: {
@@ -1836,8 +3792,8 @@ var PositionGrid = () => {
           border: "2px solid rgba(255,255,255,0.25)",
           background: "rgba(0,0,0,0.25)"
         },
-        children: GRID.flat().map((p) => /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-          import_ui7.DialogButton,
+        children: GRID.flat().map((p) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+          import_ui8.DialogButton,
           {
             onClick: () => setState({ position: p, posX: POSITION_XY[p][0], posY: POSITION_XY[p][1] }),
             style: {
@@ -1854,12 +3810,12 @@ var PositionGrid = () => {
         ))
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { fontSize: 11, opacity: 0.6, marginTop: 4 }, children: "If the picture would be under this menu, it slides aside until you close the menu." })
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: { fontSize: 11, opacity: 0.6, marginTop: 4 }, children: "If the picture would be under this menu, it slides aside until you close the menu." })
   ] });
 };
 var iconButton = { minWidth: 0, padding: "10px 0", flex: 1, display: "flex", justifyContent: "center" };
 var MediaRow = () => {
-  const [msg, setMsg] = (0, import_react9.useState)("");
+  const [msg, setMsg] = (0, import_react10.useState)("");
   const act = async (action, amount = 0) => {
     const r = await withPage(
       getState().url,
@@ -1867,25 +3823,25 @@ var MediaRow = () => {
     );
     setMsg(r.ok ? String(r.result ?? "") : r.error ?? "");
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.Focusable, { style: { display: "flex", gap: 6 }, "flow-children": "horizontal", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.DialogButton, { style: iconButton, onClick: () => act("seek", -10), children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaBackward, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.DialogButton, { style: iconButton, onClick: () => act("toggle"), children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaPlay, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.DialogButton, { style: iconButton, onClick: () => act("seek", 10), children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaForward, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.DialogButton, { style: iconButton, onClick: () => act("volume", -0.1), children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaVolumeDown, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.DialogButton, { style: iconButton, onClick: () => act("volume", 0.1), children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaVolumeUp, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.DialogButton, { style: iconButton, onClick: () => act("fill"), children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaExpand, {}) })
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_ui8.Focusable, { style: { display: "flex", gap: 6 }, "flow-children": "horizontal", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.DialogButton, { style: iconButton, onClick: () => act("seek", -10), children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(FaBackward, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.DialogButton, { style: iconButton, onClick: () => act("toggle"), children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(FaPlay, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.DialogButton, { style: iconButton, onClick: () => act("seek", 10), children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(FaForward, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.DialogButton, { style: iconButton, onClick: () => act("volume", -0.1), children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(FaVolumeDown, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.DialogButton, { style: iconButton, onClick: () => act("volume", 0.1), children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(FaVolumeUp, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.DialogButton, { style: iconButton, onClick: () => act("fill"), children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(FaExpand, {}) })
     ] }) }),
-    msg && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { fontSize: 12, opacity: 0.7, padding: "0 4px" }, children: msg }) })
+    msg && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: { fontSize: 12, opacity: 0.7, padding: "0 4px" }, children: msg }) })
   ] });
 };
 var Diagnostics = () => {
   const s = useStore();
-  const [targets, setTargets] = (0, import_react9.useState)("");
-  const [shot, setShot] = (0, import_react9.useState)("");
+  const [targets, setTargets] = (0, import_react10.useState)("");
+  const [shot, setShot] = (0, import_react10.useState)("");
   const screen = getScreen();
-  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { title: "Diagnostics", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: { fontSize: 12, lineHeight: 1.5, wordBreak: "break-all" }, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_ui8.PanelSection, { title: "Diagnostics", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: { fontSize: 12, lineHeight: 1.5, wordBreak: "break-all" }, children: [
       "Screen: ",
       screen.width,
       "\xD7",
@@ -1893,18 +3849,18 @@ var Diagnostics = () => {
       " CSS px, scale ",
       screen.dpr,
       screen.detected ? "" : " (not detected, using Steam Deck size)",
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("br", {}),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("br", {}),
       "PiP bounds: ",
       lastBounds ? `${lastBounds.x},${lastBounds.y} ${lastBounds.width}\xD7${lastBounds.height}` : "none",
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("br", {}),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("br", {}),
       "Over games: ",
       compositionMethod,
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("br", {}),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("br", {}),
       "Page: ",
       s.url
     ] }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-      import_ui7.ToggleField,
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      import_ui8.ToggleField,
       {
         label: "Use device pixels",
         description: "Turn on if the picture is the wrong size or in the wrong place.",
@@ -1912,8 +3868,8 @@ var Diagnostics = () => {
         onChange: (v) => setState({ useDevicePixels: v })
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-      import_ui7.ButtonItem,
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      import_ui8.ButtonItem,
       {
         layout: "below",
         onClick: async () => {
@@ -1926,8 +3882,8 @@ var Diagnostics = () => {
         children: "List browser pages"
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-      import_ui7.ButtonItem,
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      import_ui8.ButtonItem,
       {
         layout: "below",
         onClick: async () => {
@@ -1937,8 +3893,8 @@ var Diagnostics = () => {
         children: "Check video fill"
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-      import_ui7.ButtonItem,
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      import_ui8.ButtonItem,
       {
         layout: "below",
         description: "Shows what the browser itself is drawing in the picture",
@@ -1954,9 +3910,9 @@ var Diagnostics = () => {
         children: "Snapshot page"
       }
     ) }),
-    shot && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("img", { src: shot, style: { width: "100%", border: "1px solid rgba(255,255,255,0.3)" } }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-      import_ui7.ButtonItem,
+    shot && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("img", { src: shot, style: { width: "100%", border: "1px solid rgba(255,255,255,0.3)" } }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      import_ui8.ButtonItem,
       {
         layout: "below",
         description: "Can Steam's browser play paid streaming services?",
@@ -1968,9 +3924,9 @@ var Diagnostics = () => {
         children: "Check video protection (DRM)"
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.ButtonItem, { layout: "below", onClick: () => setTargets(viewFunctions()), children: "Browser view functions" }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-      import_ui7.ButtonItem,
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.ButtonItem, { layout: "below", onClick: () => setTargets(viewFunctions()), children: "Browser view functions" }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      import_ui8.ButtonItem,
       {
         layout: "below",
         onClick: () => {
@@ -1987,8 +3943,8 @@ var Diagnostics = () => {
         children: "Steam input functions"
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-      import_ui7.ButtonItem,
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      import_ui8.ButtonItem,
       {
         layout: "below",
         onClick: async () => {
@@ -2005,8 +3961,8 @@ hidraw: ${hid || "none"}`);
         children: "Controller devices"
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-      import_ui7.ToggleField,
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      import_ui8.ToggleField,
       {
         label: "Safe mode",
         description: "Don't change the page at all (no scrollbar hiding, fill or mouse). Reloads the page.",
@@ -2014,39 +3970,39 @@ hidraw: ${hid || "none"}`);
         onChange: (v) => setState({ safe: v })
       }
     ) }),
-    targets && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { fontSize: 11, whiteSpace: "pre-wrap", wordBreak: "break-all", opacity: 0.8 }, children: targets }) })
+    targets && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: { fontSize: 11, whiteSpace: "pre-wrap", wordBreak: "break-all", opacity: 0.8 }, children: targets }) })
   ] });
 };
 var Settings = () => {
   const s = useStore();
   const open = s.viewMode !== 3 /* Closed */;
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     setState({ visible: true });
   }, []);
   if (!open) {
-    return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.ButtonItem, { layout: "below", onClick: () => setState({ viewMode: 2 /* Picture */, visible: true }), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaTv, { style: { marginRight: 8 } }),
+    return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_ui8.PanelSection, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_ui8.ButtonItem, { layout: "below", onClick: () => setState({ viewMode: 2 /* Picture */, visible: true }), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(FaTv, { style: { marginRight: 8 } }),
           "Open ",
           hostOf(s.url)
         ] }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.ButtonItem, { layout: "below", onClick: showSourcesModal, children: "Choose what to watch\u2026" }) })
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.ButtonItem, { layout: "below", onClick: showSourcesModal, children: "Choose what to watch\u2026" }) })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(JellyfinSection, {}),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ForgejoUpdatesSection, {})
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(JellyfinSection, {}),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(ForgejoUpdatesSection, {})
     ] });
   }
   const marginIndex = nearestIndex(MARGINS, s.margin);
-  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.ButtonItem, { layout: "below", onClick: showRemote, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaGamepad, { style: { marginRight: 8 } }),
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_ui8.PanelSection, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_ui8.ButtonItem, { layout: "below", onClick: showRemote, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(FaGamepad, { style: { marginRight: 8 } }),
         "Control page with controller"
       ] }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(MediaRow, {}),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
-        import_ui7.ButtonItem,
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(MediaRow, {}),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+        import_ui8.ButtonItem,
         {
           layout: "below",
           onClick: () => {
@@ -2054,15 +4010,15 @@ var Settings = () => {
             setState({ viewMode: 3 /* Closed */ });
           },
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(FaTimes, { style: { marginRight: 8 } }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(FaTimes, { style: { marginRight: 8 } }),
             "Close picture"
           ]
         }
       ) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.ButtonItem, { layout: "below", label: "Watching", description: hostOf(s.url), onClick: showSourcesModal, children: "Change\u2026" }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.ButtonItem, { layout: "below", onClick: showAddressModal, children: "Go to address\u2026" }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-        import_ui7.ToggleField,
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.ButtonItem, { layout: "below", label: "Watching", description: hostOf(s.url), onClick: showSourcesModal, children: "Change\u2026" }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.ButtonItem, { layout: "below", onClick: showAddressModal, children: "Go to address\u2026" }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        import_ui8.ToggleField,
         {
           label: "Large",
           description: "Fill most of the screen",
@@ -2070,8 +4026,8 @@ var Settings = () => {
           onChange: (v) => setState({ viewMode: v ? 1 /* Expand */ : 2 /* Picture */ })
         }
       ) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-        import_ui7.ToggleField,
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        import_ui8.ToggleField,
         {
           label: "Fill window when a video plays",
           description: "Hides the rest of the website. Press Menu in the remote to switch back.",
@@ -2080,10 +4036,10 @@ var Settings = () => {
         }
       ) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(JellyfinSection, {}),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { title: "Look", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-        import_ui7.ToggleField,
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(JellyfinSection, {}),
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_ui8.PanelSection, { title: "Look", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        import_ui8.ToggleField,
         {
           label: "Dark mode",
           description: "Sites with a dark theme use it, like YouTube",
@@ -2091,8 +4047,8 @@ var Settings = () => {
           onChange: (v) => setState({ dark: v ? "prefer" : "off" })
         }
       ) }),
-      s.dark !== "off" && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-        import_ui7.ToggleField,
+      s.dark !== "off" && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        import_ui8.ToggleField,
         {
           label: "Force dark on every site",
           description: "Also darkens sites without a dark theme. Some may look odd.",
@@ -2100,8 +4056,8 @@ var Settings = () => {
           onChange: (v) => setState({ dark: v ? "force" : "prefer" })
         }
       ) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-        import_ui7.SliderField,
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        import_ui8.SliderField,
         {
           label: "Transparency",
           description: "See your game through the picture. 0% = solid",
@@ -2116,10 +4072,10 @@ var Settings = () => {
         }
       ) })
     ] }),
-    s.viewMode === 2 /* Picture */ && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_ui7.PanelSection, { title: "Picture", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(PositionGrid, {}) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-        import_ui7.SliderField,
+    s.viewMode === 2 /* Picture */ && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_ui8.PanelSection, { title: "Picture", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(PositionGrid, {}) }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        import_ui8.SliderField,
         {
           label: "Size",
           description: "Width of the picture as a share of the screen",
@@ -2133,8 +4089,8 @@ var Settings = () => {
           onChange: (v) => setState({ size: v / 100 })
         }
       ) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-        import_ui7.SliderField,
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        import_ui8.SliderField,
         {
           label: "Edge spacing",
           value: marginIndex,
@@ -2147,8 +4103,8 @@ var Settings = () => {
           onChange: (i) => setState({ margin: MARGINS[i].value })
         }
       ) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-        import_ui7.SliderField,
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        import_ui8.SliderField,
         {
           label: "Left \u2194 right",
           description: "0% = left edge, 100% = right edge",
@@ -2161,8 +4117,8 @@ var Settings = () => {
           onChange: (v) => setState({ posX: v / 100, posY: placeOf(getState())[1] })
         }
       ) }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-        import_ui7.SliderField,
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        import_ui8.SliderField,
         {
           label: "Up \u2195 down",
           description: "0% = top edge, 100% = bottom edge",
@@ -2176,30 +4132,30 @@ var Settings = () => {
         }
       ) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSection, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_ui7.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-      import_ui7.ToggleField,
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSection, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_ui8.PanelSectionRow, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      import_ui8.ToggleField,
       {
         label: "Show diagnostics",
         checked: s.showDiagnostics,
         onChange: (v) => setState({ showDiagnostics: v })
       }
     ) }) }),
-    s.showDiagnostics && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Diagnostics, {}),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ForgejoUpdatesSection, {})
+    s.showDiagnostics && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Diagnostics, {}),
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(ForgejoUpdatesSection, {})
   ] });
 };
 
 // src/index.tsx
-var import_jsx_runtime7 = __toESM(require_jsx_runtime(), 1);
+var import_jsx_runtime8 = __toESM(require_jsx_runtime(), 1);
 var index_default = definePlugin(() => {
   setState({ viewMode: 3 /* Closed */, visible: true });
   routerHook.addGlobalComponent("CouchPiP", PipOuter);
   const stopUpdates = startForgejoChecks();
   return {
     name: PLUGIN_NAME,
-    titleView: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: import_ui8.staticClasses.Title, children: PLUGIN_NAME }),
-    icon: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(FaTv, {}),
-    content: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Settings, {}),
+    titleView: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: import_ui9.staticClasses.Title, children: PLUGIN_NAME }),
+    icon: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(FaTv, {}),
+    content: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Settings, {}),
     onDismount() {
       routerHook.removeGlobalComponent("CouchPiP");
       stopUpdates();

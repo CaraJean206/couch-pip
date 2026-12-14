@@ -36,6 +36,12 @@ how to check it yourself.
   the address you entered. **Watch together** keeps one live connection to
   your server open while you're in a group, the same one Jellyfin's own apps
   use.
+- **The phone sign-in page**, only while **Sign in with your phone…** is open
+  on screen: the backend listens on your home network at a random port and a
+  random, unguessable address shown as the QR code. It serves only that sign-in
+  form, and closes after a sign-in, after 10 minutes or after 10 wrong
+  passwords. It is plain `http` (like most home Jellyfin servers), so use it on
+  your own Wi-Fi only.
 - Nothing else. There is no analytics or tracking.
 
 ## Updates
@@ -60,8 +66,10 @@ installs without you pressing **Update**.
   never saved. The server's address, your user name and the sign-in key
   Jellyfin returns are saved in `jellyfin.json` in the plugin's settings folder,
   readable only by your user account. While something plays, the picture's
-  page holds that key so it can stream from the server. **Sign out of
-  Jellyfin** in the panel deletes the key and ends that sign-in on the server.
+  page holds that key so it can stream from the server. Everyone who has signed
+  in is kept in `people.json` (same folder, same protection) so switching back
+  is one tap. **Remove someone…** in **Who's watching?** deletes that person's
+  key and ends their sign-in on the server.
 - The plugin log (in Decky's log folder) records only the site name the remote
   connected to, not full addresses, which can contain sign-in tokens.
 

@@ -31,6 +31,7 @@ declare module "react" {
     export function useState<T>(init: T | (() => T)): [T, (v: T | ((prev: T) => T)) => void];
     export function useEffect(fn: () => void | (() => void), deps?: any[]): void;
     export function useRef<T>(init: T): { current: T };
+    export type ReactNode = any;
     const React: any;
     export default React;
 }

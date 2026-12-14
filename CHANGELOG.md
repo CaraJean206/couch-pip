@@ -3,6 +3,23 @@
 All versions of Couch PiP, newest first. Every version was tested on a Steam
 Machine before the next one was made.
 
+## 0.10.0: Who's watching? Easy sign-in for the whole family
+
+- Signing in now opens **Who's watching?**. Everyone who has signed in once
+  stays on it, and switching to them is one tap with no password.
+- Jellyfin's own user list shows up, so nobody types a user name. (Jellyfin
+  hides new users from this list by default: untick **Hide this user from
+  login screens** for each person in the Jellyfin dashboard.)
+- **Sign in with your phone…** shows a QR code. The phone opens a small
+  sign-in page served by the Steam Machine on the home network, where the
+  password is typed on the phone's keyboard. The page closes after a sign-in,
+  after 10 minutes or after 10 wrong passwords.
+- The same screen shows a **Quick Connect** code for anyone already signed in
+  to a Jellyfin app, or says that Quick Connect is switched off on the server.
+- **Sign out** is now **Switch person…**: it keeps the person on the list.
+  **Remove someone…** takes them off and tells Jellyfin to forget the key.
+- Whoever was signed in before this update is added to the list automatically.
+
 ## 0.9.4: Jellyfin play reporting you can see
 
 - The Jellyfin now-playing card shows **Told Jellyfin:** with the server's last
